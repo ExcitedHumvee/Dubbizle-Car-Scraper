@@ -21,6 +21,7 @@
 # locally (index.html embeds its own compressed copy of the car data, and dev.db
 # comes from `prisma migrate`), and the GitHub Pages deploy reads neither.
 /all-cars-from-db.json
+/all-plates-from-db.json
 /prisma/prisma/*.db
 
 # index.html IS tracked - it is the published page.

@@ -5,6 +5,7 @@
  *   node Scraper/restore-processed.js --apply          # move processed -> unprocessed
  *   node Scraper/restore-processed.js --apply --copy   # copy instead of move
  *   node Scraper/restore-processed.js --apply --limit 5
+ *   node Scraper/restore-processed.js --plates --apply  # the plate archive instead
  *
  * A fresh clone has no database and an empty Scraper/unprocessed/, so there is
  * nothing for `npm run db:save` to import. The archived runs live in
@@ -12,6 +13,9 @@
  * carries its original scrape timestamp (`<ISO>-<count>.json`), so the rows come
  * back with their real `last_updated` values, exactly as if they had just been
  * scraped.
+ *
+ * Pass `--plates` to work on Scraper/processed-plates/ -> Scraper/unprocessed-plates/
+ * instead, which is what `npm run db:restore-plates` does.
  *
  * Recommended fresh-clone sequence:
  *   npm install
@@ -30,11 +34,15 @@ const path = require('path');
 const args = process.argv.slice(2);
 const apply = args.includes('--apply');
 const copy = args.includes('--copy');
+const plates = args.includes('--plates');
 const limitIdx = args.indexOf('--limit');
 const limit = limitIdx !== -1 ? parseInt(args[limitIdx + 1], 10) : Infinity;
 
-const processedDir = path.join(__dirname, 'processed');
-const unprocessedDir = path.join(__dirname, 'unprocessed');
+// Cars and plates keep separate queues, so the same script drives both.
+const root = path.join(__dirname, '..');
+const processedDir = path.join(__dirname, plates ? 'processed-plates' : 'processed');
+const unprocessedDir = path.join(__dirname, plates ? 'unprocessed-plates' : 'unprocessed');
+const kind = plates ? 'plates' : 'cars';
 
 /** Parse `<ISO timestamp>-<count>.json`; returns null when unparseable. */
 function fileTimestampFromName(file) {
@@ -78,6 +86,7 @@ function main() {
 
   const totalBytes = toMove.reduce((a, d) => a + fs.statSync(path.join(processedDir, d.file)).size, 0);
 
+  console.log(`dataset           : ${kind}`);
   console.log(`processed archive : ${processedDir}`);
   console.log(`unprocessed queue : ${unprocessedDir}`);
   console.log(`\narchived runs     : ${dated.length} (${undated.length} undated, skipped)`);
@@ -115,10 +124,15 @@ function main() {
     if (done % 20 === 0) console.log(`  ... ${done} of ${toMove.length}`);
   }
 
-  console.log(`\nrestored ${done} files (${mb(totalBytes)}) into Scraper/unprocessed/`);
+  console.log(`\nrestored ${done} files (${mb(totalBytes)}) into ${path.relative(root, unprocessedDir)}/`);
   console.log('\nNext:');
-  console.log('  npm run db:save      # import the queue into prisma/prisma/dev.db');
-  console.log('  npm run export:all && npm run sync:index   # rebuild index.html');
+  if (plates) {
+    console.log('  npm run db:save-plates   # import the queue into the Plate tables');
+    console.log('  npm run export:plates && npm run sync:index   # rebuild index.html');
+  } else {
+    console.log('  npm run db:save      # import the queue into prisma/prisma/dev.db');
+    console.log('  npm run export:all && npm run sync:index   # rebuild index.html');
+  }
 }
 
 main();

@@ -41,30 +41,79 @@ async function main() {
   const sizeBefore = fs.existsSync(dbPath) ? fs.statSync(dbPath).size : 0;
   const one = async (sql, ...params) => (await prisma.$queryRawUnsafe(sql, ...params))[0];
 
-  const total = Number((await one('SELECT COUNT(*) AS n FROM Car')).n);
-  const historyTotal = Number((await one('SELECT COUNT(*) AS n FROM CarHistory')).n);
-  const newest = Number((await one('SELECT MAX(last_updated) AS m FROM Car')).m);
-  const cutoff = new Date(newest - olderThanDays * 86400000);
+  // Both datasets are pruned with the same rule. Each table has its own newest
+  // timestamp: plate listings turn over much faster than cars, so a shared cutoff
+  // would either keep dead plates or delete live cars.
+  const tables = [
+    { rows: 'Car', history: 'CarHistory', label: 'cars', newKey: 'cars' },
+    { rows: 'Plate', history: 'PlateHistory', label: 'plates', newKey: 'plates' },
+  ];
 
-  const doomed = Number((await one('SELECT COUNT(*) AS n FROM Car WHERE last_updated < ?', cutoff)).n);
-  const doomedHistory = Number((await one(
-    'SELECT COUNT(*) AS n FROM CarHistory WHERE listingId IN (SELECT listingId FROM Car WHERE last_updated < ?)',
-    cutoff
-  )).n);
+  /**
+   * SQLite hands back whatever was stored in the column. Prisma writes epoch
+   * milliseconds (as a bigint), but a row edited by hand during maintenance can
+   * hold a TEXT date - and `Number('2020-01-01 00:00:00')` is NaN, which used to
+   * reach Prisma as an Invalid Date and abort the whole run with an opaque
+   * validation error. Parse every shape instead of trusting one.
+   */
+  const toMs = (value) => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'bigint') return Number(value);
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.getTime();
+    const text = String(value).trim();
+    if (/^-?\d+$/.test(text)) return Number(text);
+    // "2020-01-01 00:00:00" is valid for SQLite but not for Date.parse on Safari
+    // unless the space becomes a T.
+    const parsed = Date.parse(text.includes('T') ? text : text.replace(' ', 'T'));
+    return Number.isNaN(parsed) ? null : parsed;
+  };
+
+  const report = {};
+  for (const t of tables) {
+    const total = Number((await one(`SELECT COUNT(*) AS n FROM ${t.rows}`)).n);
+    const historyTotal = Number((await one(`SELECT COUNT(*) AS n FROM ${t.history}`)).n);
+    const newest = total ? toMs((await one(`SELECT MAX(last_updated) AS m FROM ${t.rows}`)).m) : 0;
+    if (total && (newest === null || Number.isNaN(newest))) {
+      console.warn(`${t.label}: could not read MAX(last_updated); skipping (is the column corrupt?)`);
+      report[t.newKey] = { ...t, total, historyTotal, newest: 0, cutoff: new Date(NaN), doomed: 0, doomedHistory: 0, unreadable: true };
+      continue;
+    }
+    const cutoff = new Date(newest - olderThanDays * 86400000);
+    const doomed = total
+      ? Number((await one(`SELECT COUNT(*) AS n FROM ${t.rows} WHERE last_updated < ?`, cutoff)).n)
+      : 0;
+    const doomedHistory = total
+      ? Number((await one(
+        `SELECT COUNT(*) AS n FROM ${t.history} WHERE listingId IN (SELECT listingId FROM ${t.rows} WHERE last_updated < ?)`,
+        cutoff
+      )).n)
+      : 0;
+    report[t.newKey] = { ...t, total, historyTotal, newest, cutoff, doomed, doomedHistory };
+  }
+
+  const newest = Math.max(...Object.values(report).map((r) => r.newest));
 
   console.log(`database    : ${dbPath}`);
   console.log(`size        : ${mb(sizeBefore)}`);
-  console.log(`cars        : ${total} (${historyTotal} history rows)`);
-  console.log(`newest seen : ${new Date(newest).toISOString()}`);
-  console.log(`cutoff      : ${cutoff.toISOString()}  (--older-than ${olderThanDays} days)`);
-  console.log(`\nto delete   : ${doomed} cars (${((100 * doomed) / total).toFixed(1)}%)`);
-  console.log(`              ${doomedHistory} history rows`);
-  console.log(`to keep     : ${total - doomed} cars`);
+  for (const r of Object.values(report)) {
+    console.log(`${(r.label + ':').padEnd(12)} ${String(r.total).padStart(7)} (${r.historyTotal} history rows), newest ${r.newest ? new Date(r.newest).toISOString() : 'n/a'}`);
+  }
+  console.log(`cutoff      : --older-than ${olderThanDays} days, per table`);
 
-  if (doomed === 0) {
+  const anyDoomed = Object.values(report).some((r) => r.doomed > 0);
+  for (const r of Object.values(report)) {
+    if (!r.total) continue;
+    console.log(`\n${r.label.padEnd(12)} to delete: ${r.doomed} (${((100 * r.doomed) / r.total).toFixed(1)}%), ${r.doomedHistory} history rows; keep ${r.total - r.doomed}`);
+  }
+
+  if (!anyDoomed) {
     console.log('\nNothing to purge.');
     return;
   }
+
+  const total = Object.values(report).reduce((a, r) => a + r.total, 0);
+  const doomed = Object.values(report).reduce((a, r) => a + r.doomed, 0);
 
   if (dryRun) {
     const share = doomed / total;
@@ -77,12 +126,17 @@ async function main() {
   const t0 = Date.now();
   // CarHistory rows are removed explicitly: the relation is optional, so SQLite
   // has no ON DELETE CASCADE for it.
-  const delHist = await prisma.$executeRawUnsafe(
-    'DELETE FROM CarHistory WHERE listingId IN (SELECT listingId FROM Car WHERE last_updated < ?)',
-    cutoff
-  );
-  const delCars = await prisma.$executeRawUnsafe('DELETE FROM Car WHERE last_updated < ?', cutoff);
-  console.log(`  deleted ${delHist} history rows and ${delCars} cars in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  let delHist = 0;
+  let delRows = 0;
+  for (const r of Object.values(report)) {
+    if (!r.doomed) continue;
+    delHist += await prisma.$executeRawUnsafe(
+      `DELETE FROM ${r.history} WHERE listingId IN (SELECT listingId FROM ${r.rows} WHERE last_updated < ?)`,
+      r.cutoff
+    );
+    delRows += await prisma.$executeRawUnsafe(`DELETE FROM ${r.rows} WHERE last_updated < ?`, r.cutoff);
+  }
+  console.log(`  deleted ${delHist} history rows and ${delRows} listings in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
   console.log('running VACUUM...');
   await prisma.$executeRawUnsafe('VACUUM');
@@ -90,14 +144,22 @@ async function main() {
   const integrity = await one('PRAGMA integrity_check');
   const ok = integrity && Object.values(integrity)[0] === 'ok';
   const sizeAfter = fs.statSync(dbPath).size;
-  const carsAfter = Number((await one('SELECT COUNT(*) AS n FROM Car')).n);
-  const orphans = Number((await one(
-    'SELECT COUNT(*) AS n FROM CarHistory h LEFT JOIN Car c ON c.listingId = h.listingId WHERE c.listingId IS NULL'
-  )).n);
+  const after = {};
+  for (const r of Object.values(report)) {
+    after[r.newKey] = Number((await one(`SELECT COUNT(*) AS n FROM ${r.rows}`)).n);
+  }
+  let orphans = 0;
+  for (const r of Object.values(report)) {
+    orphans += Number((await one(
+      `SELECT COUNT(*) AS n FROM ${r.history} h LEFT JOIN ${r.rows} c ON c.listingId = h.listingId WHERE c.listingId IS NULL`
+    )).n);
+  }
 
   console.log(`\n=== result ===`);
   console.log(`size        : ${mb(sizeBefore)} -> ${mb(sizeAfter)}  (saved ${mb(sizeBefore - sizeAfter)})`);
-  console.log(`cars        : ${total} -> ${carsAfter}`);
+  for (const r of Object.values(report)) {
+    console.log(`${(r.label + ':').padEnd(12)} ${r.total} -> ${after[r.newKey]}`);
+  }
   console.log(`orphans     : ${orphans}${orphans === 0 ? ' (none)' : ' (LEFTOVER HISTORY!)'}`);
   console.log(`integrity   : ${ok ? 'ok' : JSON.stringify(integrity)}`);
 

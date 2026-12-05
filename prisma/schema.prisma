@@ -64,3 +64,64 @@ model CarHistory {
   mileage     Int?
   changed_at  DateTime
 }
+
+/// UAE number-plate listings from https://uae.dubizzle.com/motors/number-plates/
+///
+/// Deliberately a SEPARATE table from Car: plates share no meaningful columns
+/// with vehicles (no make/year/mileage/spec; emirate/plate code/digit count
+/// instead), and keeping them apart means neither scraper, importer nor export
+/// can ever mix the two datasets. The dashboard switches between them with a
+/// view toggle rather than querying a union.
+///
+/// Plate listings come from the same Algolia index as cars
+/// (`category_v2.slug_paths:"motors/number-plates"`), but carry only the legacy
+/// `details` spec map - no `details_v2`, no seller_type, no `kilometers`.
+model Plate {
+  listingId         String        @id
+  /// "1100", "0069" - kept as a string so leading zeros survive.
+  plateNumber       String?
+  /// Digits as printed on the plate: 1-5, from `plate_number_length`.
+  plateNumberLength Int?
+  /// "1".."50", "A".."Z", "AA", "FF", "RAK-Tower", ... (facet is unreliable)
+  plateCode         String?
+  /// "Classic Design" | "New Design" | null
+  plateStyle        String?
+  /// "Dubai", "Abu Dhabi", "Sharjah", ...
+  emirate           String?
+  /// "private-car" | "motorcycle" | "classic-car" | null
+  plateType         String?
+  /// Full slug path, e.g. "motors/number-plates/dubai-plate/private-car".
+  categorySlug      String?
+  price             Int?
+  /// Only set for listings running a promotion (7 of 8.4k at the last scrape).
+  preDiscountPrice  Int?
+  discountPercentage Int?
+  isPremium         Boolean?
+  title             String?
+  /// "Owner" | "Dealer" | ... - normalised like Car.sellerType.
+  sellerType        String?
+  location          String?
+  neighbourhood     String?
+  detailPageUrl     String?
+  isNegotiable      Boolean?
+  thumbnailUrl      String?
+  isVerifiedUser    Boolean?
+  /// When the Dubizzle *account* was created (same caveat as Car.createdAt).
+  createdAt         DateTime?
+  /// When the plate listing was posted.
+  added             DateTime?
+  last_updated      DateTime
+  history           PlateHistory[]
+
+  // No @@index declarations, for the same reason as Car: every query is either a
+  // primary-key lookup or `orderBy last_updated`, so an index would only cost
+  // disk space.
+}
+
+model PlateHistory {
+  history_id  Int      @id @default(autoincrement())
+  plate       Plate?   @relation(fields: [listingId], references: [listingId])
+  listingId   String?
+  price       Int?
+  changed_at  DateTime
+}

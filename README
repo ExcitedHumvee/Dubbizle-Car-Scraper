@@ -70,12 +70,19 @@ Individual steps:
 | `npm run db:seed` | restore the archive into the DB (fresh clone) |
 | `npm run db:restore` | dry-run of the archive restore |
 | `npm run db:save` | import `Scraper/unprocessed/*.json` into the DB |
+| `npm run db:save-plates` | import `Scraper/unprocessed-plates/*.json` into the plate tables |
+| `npm run db:fix-plate-codes` | dry-run: repair plate codes stored as a numeric enum |
+| `npm run scrape:plates` | plate-only pipeline: scrape -> save -> reclaim -> export -> rebuild |
+| `npm run scrape:plates:count` | plate scrape counts only, write nothing (`--dry-run`) |
+| `npm run test:plates` | plate mapper + live scrape + DB import tests |
+| `npm run test:plates:offline` | the same, without network |
 | `npm run db:reclaim` | `VACUUM` the database (`reclaim-db-space.sql`) |
 | `npm run db:compact` | report/drop the unused Car indexes (no data lost) |
-| `npm run db:purge -- --older-than 90` | delete listings not seen recently (dry-run by default) |
+| `npm run db:purge -- --older-than 90` | delete cars **and plates** not seen recently (dry-run by default) |
 | `npm run db:size` | audit table sizes, staleness and history depth |
-| `npm run export:all` | dump every car from the DB to `all-cars-from-db.json` |
-| `npm run sync:index` | rebuild `index.html` from `bootstrap.html` + the export |
+| `npm run export:all` | dump every car **and plate** from the DB to `all-*-from-db.json` |
+| `npm run export:plates` | dump only the plates to `all-plates-from-db.json` |
+| `npm run sync:index` | rebuild `index.html` from `bootstrap.html` + both exports |
 | `npm run migrate:template` | convert a `bootstrap.html` that still has inline JSON |
 | `npm run studio` | Prisma Studio |
 
@@ -356,13 +363,15 @@ are needed:
 
 ```
 dev.db (SQLite)
-   -> export-cars-from-db.js          -> all-cars-from-db.json  (dump from the DB)
-   -> update-index-html-with-new-cars.js -> index.html           (compress + embed)
+   -> export-cars-from-db.js             -> all-cars-from-db.json    (dump from the DB)
+   -> export-plates-from-db.js           -> all-plates-from-db.json  (same, for plates)
+   -> update-index-html-with-new-cars.js -> index.html               (compress + embed both)
 ```
 
 `update-index-html-with-new-cars.js` deliberately does **not** read the database:
-it takes `bootstrap.html` plus `all-cars-from-db.json` and compresses that JSON
-into the page. That keeps the page builder pure - you can rebuild `index.html`
+it takes `bootstrap.html` plus the export files and compresses that JSON into the
+page. A missing cars export is fatal; a missing plates export is only a warning,
+so the page can still ship cars while the plate queue catches up. That keeps the page builder pure - you can rebuild `index.html`
 from a saved export with no database - and leaves the export as a plain,
 inspectable JSON artifact.
 
@@ -407,14 +416,130 @@ still exited non-zero. The step is now `Scraper/reclaim-db-space.js`
 (`npm run db:reclaim`), which reads `reclaim-db-space.sql` and runs it through the
 Prisma Client.
 
+## Number plates (separate dataset, same page)
+
+`https://uae.dubizzle.com/motors/number-plates/` is scraped alongside the cars but
+kept **completely separate** end to end:
+
+| | cars | plates |
+| --- | --- | --- |
+| Algolia filter | `motors/used-cars` | `motors/number-plates` |
+| scraper | `Scraper/scraper.js` | `Scraper/plate-scraper.js` |
+| queue | `Scraper/unprocessed/` | `Scraper/unprocessed-plates/` |
+| archive | `Scraper/processed/` | `Scraper/processed-plates/` |
+| importer | `save-to-db.js` | `save-plates-to-db.js` |
+| tables | `Car`, `CarHistory` | `Plate`, `PlateHistory` |
+| export | `all-cars-from-db.json` | `all-plates-from-db.json` |
+| data block | `id="car-data"` | `id="plate-data"` |
+
+Why separate tables rather than one listing table with a type column: plates share
+almost no columns with vehicles (no make/model/year/mileage/spec; instead
+emirate, plate code, digit count and design) and their importer has a different
+history rule (price only — there is no mileage). Keeping them apart means neither
+scraper, importer nor export can mix the two datasets.
+
+```bash
+npm run scrape:plates          # plates only: scrape -> save -> export -> rebuild page
+npm run db:save-plates         # import an existing plate queue
+npm run test:plates            # mapper + live + import tests
+```
+
+On the dashboard, the **Cars / Plates** toggle at the top switches datasets
+(`?view=plates` deep-links the plate view).
+
+### The plate view is its own dashboard
+
+It is deliberately *not* the car table with different columns. Plate buyers ask
+three questions a generic table cannot answer, so the view is built around them:
+
+1. **"Is there a plate with 69 on it?"** — a number search (contains / exact /
+   starts / ends) plus a digit-count selector, above everything else.
+2. **"What does a 4-digit palindrome cost?"** — two benchmark charts: median price
+   per shape, and median price per digit count. Clicking a bar filters.
+3. **"Which ones are actually underpriced?"** — a **deal board**.
+
+#### Why "good deals" needed its own definition
+
+Sorting by price surfaces junk: 30 listings ask **AED 1** as a "call me"
+placeholder, and the cheapest genuine plate is ~AED 691. Comparing a price
+against a simple market median also fails, because a AED 60,000 "6969" looks
+worse than a AED 30,000 "8492" — yet the palindrome is the far better buy.
+
+The real question is *"am I paying a fair premium for a nice number?"*, so every
+plate is compared with what a **plain** plate of the same emirate and digit count
+costs:
+
+| | Dubai 5-digit | Dubai 4-digit | Dubai 3-digit |
+| --- | --- | --- | --- |
+| plain-plate median | AED 9,500 | AED 32,900 | AED 690,000 |
+
+Against that baseline the market charges a clear premium for shape (median
+multiple over plain): **repdigit ×15.7**, paired ×3.3, doubled ×3.0, round ×2.6,
+sequential ×2.5, palindrome ×2.4.
+
+So a deal is a **nice number asking at or below what a boring plate costs**:
+
+| tier | rule | live count |
+| --- | --- | --- |
+| Great deal | special number at ≤ 50% of the plain baseline | 19 |
+| Good deal | special number at ≤ 100% of the plain baseline | 78 |
+| Fair | within 25% above the plain baseline | 60 |
+
+That is **97 real deals out of 8,401** priced plates — versus the ~2,446 (29%)
+a naive price-vs-median rule produces. Every card states the comparison in
+words ("A plain 3-digit Abu Dhabi plate asks AED 890k · palindromes usually cost
+2.44× that"), so the badge is always auditable.
+
+#### Filters worth knowing
+
+| control | purpose |
+| --- | --- |
+| **Hide placeholder prices** | on by default; drops the 49 listings priced ≤ AED 500 |
+| **Good deals only** | keeps tiers 2–3 from above |
+| **Special numbers only** | any plate with a recognisable shape (987 listings) |
+| **Digits on plate** | 1–5, with live counts |
+| **Number shape** | repeated digit, low number, doubled, sequential, palindrome, repeated pair, round |
+| **Emirate / Plate code** | multi-select, sorted by listing count |
+
+Shape detection lives in `Scraper/plate-intel.js`. The browser rules are
+**generated from that file at build time** (`patternRuleSource()`), so the page
+can never score a listing against benchmarks built with different rules — a
+regression the test suite pins.
+
+### Plate-specific gotchas (all handled in `plate-mapper.js`)
+
+- Plate hits carry **no `details_v2`** (cars always do), so every field comes from
+  the legacy `details` map.
+- `plate_number_length` is polluted on ~2,100 listings (it can hold a price or a
+  code fragment); only 1–6 is accepted as a digit count.
+- The top-level `plate_code` is numeric and often `0`. The readable code (`AA`,
+  `K`, `RAK-Tower`) lives in `details["Plate code"].en.value`, which is missing on
+  ~2,090 listings. The numeric field is an **emirate-relative enum**, not a code
+  (Dubai 39=A … 59=U … 64=Z, plus a second range 111=AA … 43876=GG). It is
+  decoded through `PLATE_CODE_ENUM`; storing it raw is what made listing
+  `49268d65…` ("Dubai **U** 4269") display code **59**. Genuine numeric codes
+  (Abu Dhabi `01`, `50`; Dubai `1`, `2`) decode to themselves and are preserved.
+  Run `npm run db:fix-plate-codes:apply` to repair an existing database.
+- Plate numbers are kept as **strings** so `0069` does not become `69`.
+- Prices span 1 AED → 40,000,000 AED, so the dashboard's plate price chart uses a
+  log axis.
+
+---
+
 ## Files
 
 | file | role |
 | --- | --- |
-| `Scraper/scraper.js` | the scraper (Algolia) |
-| `Scraper/algolia-config.js` | credentials, filter, tuning |
-| `Scraper/algolia-mapper.js` | Algolia hit → DB/export field mapping |
-| `Scraper/save-to-db.js` | import `unprocessed/*.json` → SQLite (batched) |
+| `Scraper/scraper.js` | the car scraper (Algolia) |
+| `Scraper/plate-scraper.js` | the number-plate scraper (Algolia, same index) |
+| `Scraper/algolia-config.js` | credentials, filters (`FILTER`, `PLATE_FILTER`), tuning |
+| `Scraper/algolia-mapper.js` | Algolia hit → car DB/export field mapping |
+| `Scraper/plate-mapper.js` | Algolia hit → plate DB/export field mapping |
+| `Scraper/save-to-db.js` | import `unprocessed/*.json` → `Car` (batched) |
+| `Scraper/save-plates-to-db.js` | import `unprocessed-plates/*.json` → `Plate` (batched) |
+| `Scraper/plate-intel.js` | plate shape detection, plain-plate baselines, deal scoring |
+| `Scraper/repair-plate-codes.js` | repair plate codes stored as Algolia's numeric enum |
+| `Scraper/test-plates.js` | plate mapper + intel + live scrape + import tests |
 | `Scraper/restore-processed.js` | move the archive back into the import queue |
 | `Scraper/reclaim-db-space.js` | run `reclaim-db-space.sql` (`VACUUM`) via the client |
 | `Scraper/compact-db.js` | drop the unused Car indexes (no data lost) |
@@ -426,8 +551,9 @@ Prisma Client.
 | `Scraper/test.js` | mapper unit tests + live API smoke test |
 | `Scraper/car-data-embed.js` | gzip/base64 embed + validation for index.html |
 | `Scraper/migrate-template.js` | convert bootstrap.html to the compressed format |
-| `update-index-html-with-new-cars.js` | build index.html (compress + embed) |
+| `update-index-html-with-new-cars.js` | build index.html (compress + embed both datasets) |
 | `export-cars-from-db.js` | export all cars from the DB |
+| `export-plates-from-db.js` | export all plates from the DB |
 | `Scraper/legacy/scraper-html-2025.js` | the old Playwright scraper, kept for reference |
 | `Scraper/legacy/bootstrap-inline-json.html` | pre-compression template, kept for reference |
 | `Scraper/diag/` | investigation scripts + archived page snapshots (git-ignored) |
@@ -452,10 +578,10 @@ it. As raw JSON the whole database is **~117 MB**, over GitHub Pages' 100 MB
 per-file limit - which is why the export used to be capped at 70,000 cars
 (~88 MB) and why recent listings could be missing from the page.
 
-The data is now **gzip-compressed and base64-encoded** into a
-`<script type="application/octet-stream" id="car-data">` block, and inflated in
-the browser with the built-in `DecompressionStream` API - no library, no extra
-network request:
+The data is now **gzip-compressed and base64-encoded** into
+`<script type="application/octet-stream">` blocks (`id="car-data"` for cars,
+`id="plate-data"` for plates), and inflated in the browser with the built-in
+`DecompressionStream` API - no library, no extra network request:
 
 | | raw JSON | gzip + base64 |
 | --- | --- | --- |
@@ -470,7 +596,8 @@ matters again.
 
 ```
 export-cars-from-db.js            -> all-cars-from-db.json   (every car, no cap)
-update-index-html-with-new-cars.js -> index.html             (compresses + embeds)
+export-plates-from-db.js          -> all-plates-from-db.json (every plate, no cap)
+update-index-html-with-new-cars.js -> index.html             (compresses + embeds both)
 bootstrap.html                     -> the template (no data, ~61 KB)
 ```
 

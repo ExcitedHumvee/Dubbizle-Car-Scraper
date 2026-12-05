@@ -27,37 +27,43 @@
 const zlib = require('zlib');
 
 const DATA_ID = 'car-data';
-const DATA_OPEN = `<script type="application/octet-stream" id="${DATA_ID}">`;
+/** The number-plate dataset rides along in a second block on the same page. */
+const PLATE_DATA_ID = 'plate-data';
 const DATA_CLOSE = '</script>';
 
+const blockOpen = (dataId) => `<script type="application/octet-stream" id="${dataId}">`;
+const DATA_OPEN = blockOpen(DATA_ID);
+
 /**
- * Locate the data block as an index range (no regex: regex matching across JS
+ * Locate a data block as an index range (no regex: regex matching across JS
  * strings/comments is exactly what broke before).
  * @param {string} html
+ * @param {string} [dataId] defaults to the car block
  * @returns {{start:number, bodyStart:number, end:number}|null}
  */
-function findDataBlock(html) {
-  const start = html.indexOf(DATA_OPEN);
+function findDataBlock(html, dataId = DATA_ID) {
+  const open = blockOpen(dataId);
+  const start = html.indexOf(open);
   if (start === -1) return null;
-  const bodyStart = start + DATA_OPEN.length;
+  const bodyStart = start + open.length;
   const close = html.indexOf(DATA_CLOSE, bodyStart);
   if (close === -1) return null;
   return { start, bodyStart, end: close + DATA_CLOSE.length };
 }
 
 /** @returns {string} the base64 payload currently embedded ('' when absent) */
-function readDataBlock(html) {
-  const range = findDataBlock(html);
+function readDataBlock(html, dataId = DATA_ID) {
+  const range = findDataBlock(html, dataId);
   if (!range) return '';
   return html.slice(range.bodyStart, range.end - DATA_CLOSE.length).replace(/\s+/g, '');
 }
 
-/** Replace or append the data block. Replace-by-index only. */
-function setDataBlock(html, base64) {
+/** Replace or append a data block. Replace-by-index only. */
+function setDataBlock(html, base64, dataId = DATA_ID) {
   if (typeof base64 !== 'string' || !base64) throw new Error('setDataBlock: base64 payload required');
   if (/[<>]/.test(base64)) throw new Error('setDataBlock: base64 payload must not contain angle brackets');
-  const block = `${DATA_OPEN}${base64}${DATA_CLOSE}`;
-  const range = findDataBlock(html);
+  const block = `${blockOpen(dataId)}${base64}${DATA_CLOSE}`;
+  const range = findDataBlock(html, dataId);
   if (range) return html.slice(0, range.start) + block + html.slice(range.end);
   const close = html.lastIndexOf('</body>');
   if (close === -1) throw new Error('setDataBlock: no </body> to insert before');
@@ -223,17 +229,34 @@ function assertEmbeddable(html, opts = {}) {
 
   if (html.length < minBytes) problems.push(`page is only ${html.length} bytes (expected > ${minBytes})`);
 
-  // Markers that only exist if the dashboard script survived intact. These are
-  // plain identifiers so the check does not depend on declaration style.
+  // Dashboard identifiers that only exist if the page script survived intact.
+  // These are deliberately structure-specific (not just "applyFilters"), because
+  // the dashboard now routes through a single applyFilters() that dispatches to
+  // applyCarFilters() / applyPlateFilters() and loads TWO datasets.
   for (const needle of [
-    'applyFilters',
+    // car dashboard
+    'applyCarFilters',
     'setupEventListeners',
     'renderTable',
     'populateYearFilter',
     'populateMinDateFilter',
+    // plate dashboard (a separate page, not a column set)
+    'renderPlatesDashboard',
+    'initPlatesDashboard',
+    'setupPlateDashboardEvents',
+    'buildPlateIndex',
+    'detectPatterns',
+    'pickBenchCohort',
+    'renderPlatePatternChart',
+    'plate-deal-cards',
+    // shared
     'Dashboard initialization complete',
     'async function loadCarData',
-    'await loadCarData()',
+    'async function loadPlateData',
+    'await Promise.all([loadCarData(), loadPlateData()])',
+    'carData = loadedCars;',
+    'plateData = loadedPlatePayload.plates;',
+    'setView(',
   ]) {
     if (!html.includes(needle)) problems.push(`missing expected code: ${needle}`);
   }
@@ -257,8 +280,8 @@ function assertEmbeddable(html, opts = {}) {
   if (!html.includes('const jsonData = { Car: [] };')) {
     problems.push('jsonData placeholder missing or modified');
   }
-  if (!html.includes('tableData = loadedCars;')) {
-    problems.push('tableData is never assigned from loadCarData()');
+  if (!html.includes('tableData = carData;')) {
+    problems.push('tableData is never assigned from the loaded car data');
   }
 
   // Any surviving `tableData = jsonData.Car` would overwrite the loaded records

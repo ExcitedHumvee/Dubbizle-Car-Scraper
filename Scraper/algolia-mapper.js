@@ -280,4 +280,6 @@ function mapHit(hit) {
   return carsOnPage;
 }
 
-module.exports = { mapHit, buildSpecLookup, toInt, toList, toStringOrNull, parsePrice, cleanSpec, SELLER_TYPES };
+module.exports = {
+  mapHit, buildSpecLookup, toInt, toList, toStringOrNull, parsePrice, cleanSpec, toBool, epochToIso, SELLER_TYPES,
+};

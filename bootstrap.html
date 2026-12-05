@@ -32,6 +32,39 @@
             width: 100%;
             height: 100%;
         }
+
+        /* --- Plate dashboard ---------------------------------------------------
+           A plate number is the thing being sold, so it gets display type and a
+           plate-like frame rather than a plain table cell. */
+        .plate-number {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 1.75rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            line-height: 1.1;
+            color: #1a1a1a;
+        }
+
+        .plate-price {
+            font-size: 1.15rem;
+            font-weight: 600;
+            color: #0d6efd;
+        }
+
+        .plate-deal-card {
+            transition: box-shadow .15s ease-in-out, transform .15s ease-in-out;
+        }
+
+        .plate-deal-card:hover {
+            box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .12);
+            transform: translateY(-1px);
+        }
+
+        /* The plate-shape buttons wrap onto two lines at most widths; keeping them
+           at a fixed max width stops the last one from stretching a whole row. */
+        #plate-pattern-group .btn {
+            flex: 0 0 auto;
+        }
     </style>
 </head>
 
@@ -39,8 +72,19 @@
 
     <div class="container-fluid p-4">
 
+        <!-- View switch: Cars (used-car listings) vs Plates (number-plate listings) -->
+        <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+            <div class="btn-group" role="group" aria-label="Dataset view switch">
+                <input type="radio" class="btn-check" name="view-switch" id="view-cars" value="cars" autocomplete="off" checked>
+                <label class="btn btn-outline-primary" for="view-cars">🚗 Cars <span id="view-cars-count" class="badge text-bg-light ms-1">0</span></label>
+                <input type="radio" class="btn-check" name="view-switch" id="view-plates" value="plates" autocomplete="off">
+                <label class="btn btn-outline-primary" for="view-plates">🔢 Plates <span id="view-plates-count" class="badge text-bg-light ms-1">0</span></label>
+            </div>
+            <div id="view-description" class="text-muted small text-end"></div>
+        </div>
+
         <!-- Filter Section -->
-        <div class="card shadow-sm mb-4">
+        <div class="card shadow-sm mb-4" id="car-filter-card">
             <div class="card-body d-flex flex-wrap align-items-center justify-content-between">
                 <div class="d-flex align-items-center w-100 mb-3">
                     <h2 class="h5 mb-0">Filters</h2>
@@ -50,7 +94,8 @@
                     </div>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-3">
-                    <!-- Dropdowns -->
+                    <!-- Dropdowns (car view) -->
+                    <div id="car-filter-bar" class="d-flex flex-wrap align-items-center gap-3">
                     <div class="dropdown"><button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Make</button><div id="make-dropdown" class="dropdown-menu p-3" style="width:280px;z-index:1030;"><input type="text" id="make-search" class="form-control mb-2" placeholder="Search make"><ul class="list-unstyled overflow-auto" style="max-height:500px;"></ul></div></div>
                     <div class="dropdown"><button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Model</button><div id="model-dropdown" class="dropdown-menu p-3" style="width:280px;z-index:1030;"><input type="text" id="model-search" class="form-control mb-2" placeholder="Search model"><ul class="list-unstyled overflow-auto" style="max-height:500px;"></ul></div></div>
                     <div class="dropdown"><button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Body Type</button><div id="bodyType-dropdown" class="dropdown-menu p-3" style="width:280px;z-index:1030;"><input type="text" id="bodyType-search" class="form-control mb-2" placeholder="Search Body Type"><ul class="list-unstyled overflow-auto" style="max-height:500px;"></ul></div></div>
@@ -60,12 +105,214 @@
                     <div class="dropdown"><button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Min Price</button><ul id="min-price-dropdown" class="dropdown-menu overflow-auto" style="z-index:1030;max-height:500px;"></ul></div>
                     <div class="dropdown"><button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Max Price</button><ul id="max-price-dropdown" class="dropdown-menu overflow-auto" style="z-index:1030;max-height:500px;"></ul></div>
 					<div class="dropdown"><button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Last Updated</button><ul id="min-date-dropdown" class="dropdown-menu overflow-auto" style="z-index:1030;max-height:500px;"></ul></div>
-				</div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- ============================================================= -->
+        <!-- PLATES DASHBOARD                                              -->
+        <!-- A purpose-built view rather than the car table with different  -->
+        <!-- columns. It leads with the question people actually ask ("is   -->
+        <!-- 69 for sale?"), filters by plate shape, and ranks deals against-->
+        <!-- the going rate for that emirate + digit count.                 -->
+        <!-- ============================================================= -->
+        <div id="plates-dashboard" class="d-none">
+
+            <!-- KPI strip -->
+            <div class="row g-3 mb-3">
+                <div class="col-6 col-lg-3">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body py-3">
+                            <div class="text-muted small text-uppercase">Priced plates</div>
+                            <div id="kpi-priced" class="h3 mb-0">—</div>
+                            <div id="kpi-priced-sub" class="small text-muted">&nbsp;</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body py-3">
+                            <div class="text-muted small text-uppercase">Median asking</div>
+                            <div id="kpi-median" class="h3 mb-0">—</div>
+                            <div id="kpi-median-sub" class="small text-muted">&nbsp;</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body py-3">
+                            <div class="text-muted small text-uppercase">Good deals</div>
+                            <div id="kpi-deals" class="h3 mb-0 text-success">—</div>
+                            <div id="kpi-deals-sub" class="small text-muted">&nbsp;</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body py-3">
+                            <div class="text-muted small text-uppercase">Special numbers</div>
+                            <div id="kpi-special" class="h3 mb-0">—</div>
+                            <div id="kpi-special-sub" class="small text-muted">&nbsp;</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Search + filters -->
+            <div class="card shadow-sm mb-3">
+                <div class="card-body">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-lg-6">
+                            <label for="plate-search" class="form-label fw-semibold mb-1">Find a plate number</label>
+                            <div class="input-group">
+                                <span class="input-group-text">🔍</span>
+                                <input type="text" id="plate-search" class="form-control" placeholder="e.g. 69, 6969, 1234" inputmode="numeric" autocomplete="off">
+                                <select id="plate-search-mode" class="form-select" style="max-width:150px;" aria-label="Match mode">
+                                    <option value="contains">Contains</option>
+                                    <option value="exact">Exact</option>
+                                    <option value="starts">Starts with</option>
+                                    <option value="ends">Ends with</option>
+                                </select>
+                                <button class="btn btn-outline-secondary" type="button" id="plate-search-clear" title="Clear search">✕</button>
+                            </div>
+                            <div class="form-text">Type <code>69</code> with <em>Contains</em> to find 69, 690, 1690, 6969…</div>
+                        </div>
+                        <div class="col-lg-3">
+                            <label class="form-label fw-semibold mb-1">Digits on plate</label>
+                            <div id="plate-digits-group" class="btn-group w-100" role="group" aria-label="Digit count"></div>
+                        </div>
+                        <div class="col-lg-3">
+                            <label class="form-label fw-semibold mb-1">Plate code</label>
+                            <div class="dropdown w-100">
+                                <button class="btn btn-outline-primary w-100 text-start dropdown-toggle" id="plate-code-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">All codes</button>
+                                <div id="plate-code-dropdown" class="dropdown-menu w-100 p-3" style="z-index:1030;">
+                                    <input type="text" id="plate-code-search" class="form-control mb-2" placeholder="Search code">
+                                    <ul class="list-unstyled overflow-auto" style="max-height:380px;"></ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 align-items-end mt-1">
+                        <div class="col-lg-4">
+                            <label class="form-label fw-semibold mb-1">Emirate</label>
+                            <div class="dropdown w-100">
+                                <button class="btn btn-outline-primary w-100 text-start dropdown-toggle" id="plate-emirate-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">All emirates</button>
+                                <ul id="emirate-dropdown" class="dropdown-menu w-100" style="z-index:1030;max-height:380px;overflow-y:auto;"></ul>
+                            </div>
+                        </div>
+                        <div class="col-lg-4">
+                            <label class="form-label fw-semibold mb-1">Number shape</label>
+                            <div id="plate-pattern-group" class="d-flex flex-wrap gap-1" role="group" aria-label="Pattern"></div>
+                        </div>
+                        <div class="col-lg-2">
+                            <label class="form-label fw-semibold mb-1" for="plate-price-max">Max price</label>
+                            <select id="plate-price-max" class="form-select"></select>
+                        </div>
+                        <div class="col-lg-2">
+                            <label class="form-label fw-semibold mb-1" for="plate-plate-type">Type</label>
+                            <select id="plate-plate-type" class="form-select"><option value="">Any type</option></select>
+                        </div>
+                    </div>
+
+                    <hr class="my-3">
+
+                    <div class="d-flex flex-wrap align-items-center gap-3">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="plate-hide-junk" checked>
+                            <label class="form-check-label" for="plate-hide-junk">
+                                Hide placeholder prices <span class="badge text-bg-secondary" id="plate-junk-count">0</span>
+                            </label>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="plate-deals-only">
+                            <label class="form-check-label" for="plate-deals-only">Good deals only</label>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="plate-special-only">
+                            <label class="form-check-label" for="plate-special-only">Special numbers only</label>
+                        </div>
+                        <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" id="plate-reset-filters">Reset filters</button>
+                    </div>
+
+                    <div id="plate-active-filters" class="mt-2"></div>
+                </div>
+            </div>
+
+            <!-- Charts -->
+            <div class="row g-3 mb-3">
+                <div class="col-lg-7">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body py-2">
+                            <h6 class="card-title mb-0">What each number shape costs</h6>
+                            <p class="text-muted small mb-1">Median asking price by shape, with how many listings match. Click a bar to filter.</p>
+                            <div id="platePatternChart" class="chart-container" style="min-height:300px;"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-5">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body py-2">
+                            <h6 class="card-title mb-0">Median price by digit count &amp; emirate</h6>
+                            <p class="text-muted small mb-1">Fewer digits and Abu Dhabi/Dubai command a premium.</p>
+                            <div id="plateDigitsChart" class="chart-container" style="min-height:300px;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Deals -->
+            <div class="card shadow-sm mb-3">
+                <div class="card-header bg-white d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <span class="fw-semibold">Best value plates</span>
+                        <span class="text-muted small ms-2">Ranked by how far below the going rate they are asking</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <select id="plate-deal-sort" class="form-select form-select-sm" style="width:auto;">
+                            <option value="saving">Biggest saving (AED)</option>
+                            <option value="ratio">Biggest discount (%)</option>
+                            <option value="price-asc">Cheapest first</option>
+                            <option value="digits">Fewest digits</option>
+                            <option value="newest">Newest listed</option>
+                        </select>
+                        <span class="badge text-bg-light" id="plate-result-count">0 results</span>
+                    </div>
+                </div>
+                <div id="plate-deal-cards" class="card-body"></div>
+            </div>
+
+            <!-- Full table (collapsed by default: cards answer "what is a good deal",
+                 the table answers "show me everything that matches") -->
+            <div class="card shadow-sm">
+                <div class="card-header bg-white d-flex align-items-center justify-content-between">
+                    <span class="fw-semibold">All matching plates</span>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#plate-table-wrap" aria-expanded="false">
+                        Show / hide table
+                    </button>
+                </div>
+                <div id="plate-table-wrap" class="collapse">
+                    <div class="table-responsive" style="max-height:70vh;overflow:auto;">
+                        <table id="plate-table" class="table table-striped table-hover table-sm align-middle mb-0">
+                            <thead id="plate-table-head" class="table-light sticky-top"></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                    <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+                        <span class="text-muted small" id="plate-table-info"></span>
+                        <div class="btn-group btn-group-sm">
+                            <button class="btn btn-outline-secondary" type="button" id="plate-page-prev">‹ Prev</button>
+                            <button class="btn btn-outline-secondary" type="button" id="plate-page-next">Next ›</button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
         <!-- Chart & Table Container -->
-        <div id="visuals-container">
+        <div id="visuals-container" class="d-none">
             <div class="row g-4 mb-4">
                 <div class="col-lg-6">
                     <div class="card shadow-sm h-100">
@@ -114,7 +361,7 @@
 			 - applyFilters(): build filteredData from tableData and current filters
 			 - sortData(): helper for sorting arrays by a key and direction
 			 - renderTable(): render rows into the table body
-			 - initTableSorting()/setupEventListeners(): wire up UI interactions
+			 - setupEventListeners(): wire up the filter dropdowns and the view switch
 
 		 Sorting behaviour:
 		 - Headers support a 3-state cycle: ASC -> DESC -> NONE (restore natural filtered order)
@@ -131,6 +378,11 @@
                 year: null, price: { min: null, max: null }, mileage: { max: null },
                 minDate: null
             };
+            // The row source for the active view; `tableData` is kept as the alias
+            // the car code paths already use.
+            let carData = [];
+            let plateData = [];
+            let activeView = 'cars';
             let tableData = [];
 			let currentViewData = [];
 
@@ -149,6 +401,10 @@
             const promptContainer = document.getElementById('prompt-container');
 			const minDateDropdown = document.getElementById('min-date-dropdown');
 
+			// --- PLATE-VIEW DOM ---
+			const carFilterBar = document.getElementById('car-filter-bar');
+			const viewDescription = document.getElementById('view-description');
+
 			// --- UI theme config ---
 			// Default color used when a mapping isn't provided
 			const FILTER_BOOTSTRAP_COLOR = 'info';
@@ -165,6 +421,18 @@
 				'max-price-dropdown': 'dark',
 				'min-date-dropdown': 'info'
 			};
+
+			// Plate dropdown colours (same palette, different keys).
+			Object.assign(FILTER_COLOR_MAP, {
+				'emirate-dropdown': 'primary',
+				'plate-code-dropdown': 'success',
+				'plate-digits-dropdown': 'warning',
+				'plate-type-dropdown': 'danger',
+				'plate-style-dropdown': 'info',
+				'plate-min-price-dropdown': 'dark',
+				'plate-max-price-dropdown': 'dark',
+				'plate-min-date-dropdown': 'secondary'
+			});
 
 			// Simple hex swatch map to make the colors obvious on the buttons.
 			const SWATCH_COLOR_MAP = {
@@ -212,6 +480,53 @@
 					sw.style.background = SWATCH_COLOR_MAP[color] || SWATCH_COLOR_MAP[FILTER_BOOTSTRAP_COLOR];
 				});
 			};
+
+            // --- VIEW MODEL ---
+            // The page renders either the Car dataset or the Plate dataset. Each view
+            // owns its filters, its column set, its sort state and its charts, so
+            // switching views is a full re-render rather than a data merge.
+            const VIEWS = {
+                cars: {
+                    label: 'Cars',
+                    emptyKey: 'cars',
+                    description: 'Used-car listings from uae.dubizzle.com/motors/used-cars/',
+                    // The car view is driven by `filters` (the original state object).
+                    filters: () => filters,
+                    defaultColumns: [
+                        'listingId','make','model','year','price','mileage','title','spec','detailPageUrl','bodyType','transmissionType','cylinders','engineCapacity','horsepower','interiorColor','exteriorColor','doors','seatingCapacity','trim','warranty','fuelType','sellerType','location','createdAt','last_updated'
+                    ],
+                    // Required defaults preserved from the original dashboard: unless the
+                    // user has chosen a make, it starts on Nissan Kicks.
+                    defaults: () => {
+                        if (filters.makes.size === 0 && filters.models.size === 0) {
+                            filters.makes.add('Nissan');
+                            filters.models.add('Kicks');
+                        }
+                    }
+                },
+                plates: {
+                    label: 'Plates',
+                    emptyKey: 'plates',
+                    // The plate view is a separate dashboard (search, shape filters, deal
+                    // board), so it owns its own state: see `plateState` below.
+                    description: 'Number-plate listings from uae.dubizzle.com/motors/number-plates/',
+                    filters: () => null,
+                    defaultColumns: [],
+                    defaults: () => {}
+                }
+            };
+
+            const currentView = () => VIEWS[activeView];
+
+            // Which rows the active view renders.
+            const activeData = () => (activeView === 'cars' ? carData : plateData);
+
+            // Numeric-ish sort/shape helpers shared by both views.
+            const asNumber = (v) => {
+                if (v === null || v === undefined || v === '') return NaN;
+                const n = Number(v);
+                return Number.isNaN(n) ? NaN : n;
+            };
 
             // --- CORE LOGIC ---
 
@@ -284,14 +599,16 @@
 				console.groupEnd();
 			};
 
-			// applyFilters: produce a filtered dataset from `tableData` according to `filters`.
+			// applyFilters (car view): produce a filtered dataset from `tableData`
+			// according to `filters`.
 			// Side-effects:
 			//  - updates currentViewData
 			//  - updates charts via renderPriceVsMileageChart & renderPriceVsYearChart
 			//  - updates the UI badges
-			const applyFilters = () => {
+			const applyCarFilters = () => {
+				tableData = carData;
 				const filtersJSON = JSON.stringify(filters, (key, value) => (value instanceof Set) ? [...value] : value);
-				console.log("%cApplying Filters...", "color: blue; font-weight: bold;", JSON.parse(filtersJSON));
+				console.log("%cApplying car filters...", "color: blue; font-weight: bold;", JSON.parse(filtersJSON));
 
 				if (filters.makes.size === 0 && filters.models.size === 0 && (filters.bodyTypes.has("All") || filters.bodyTypes.size === 0)) {
 					let allModels = [...new Set(tableData.map(i => i.model))].sort();
@@ -355,20 +672,845 @@
 				console.log("Model dropdown repopulated.");
 			};
 
-			// --- RENDERING & HELPER FUNCTIONS ---
+			// The single entry point every car control calls. The plate view has its own
+			// render pipeline (renderPlatesDashboard) because it is a different kind of
+			// page, not a second column set.
+			const applyFilters = () => {
+				if (activeView === 'plates') renderPlatesDashboard();
+				else applyCarFilters();
+			};
 
-			// Column ordering state persists to localStorage so user rearrangement survives refresh
-			const DEFAULT_COLUMN_ORDER = [
-				'listingId','make','model','year','price','mileage','title','spec','detailPageUrl','bodyType','transmissionType','cylinders','engineCapacity','horsepower','interiorColor','exteriorColor','doors','seatingCapacity','trim','warranty','fuelType','sellerType','location','createdAt','last_updated'
+			// =====================================================================
+			// PLATES DASHBOARD
+			// =====================================================================
+			// This is deliberately NOT the car table with different columns. Plate
+			// buyers ask three questions the car table cannot answer:
+			//   1. "is there a plate with 69 on it?"        -> number search
+			//   2. "what does a 4-digit palindrome cost?"   -> shape benchmarks
+			//   3. "which ones are underpriced?"            -> deal scoring
+			// So the view is: KPIs, search, shape filters, two benchmark charts and
+			// a ranked deal board - with the exhaustive table demoted to a collapsible.
+
+			// --- pattern rules (injected by the build; see Scraper/plate-intel.js) ---
+			/*__PATTERN_RULES__*/
+
+			const plateState = {
+				search: '',
+				searchMode: 'contains',
+				digits: new Set(),        // empty = all
+				emirates: new Set(),
+				patterns: new Set(),
+				codes: new Set(),
+				plateTypes: new Set(),
+				priceMax: null,
+				hideJunk: true,
+				dealsOnly: false,
+				specialOnly: false,
+				dealSort: 'saving',
+				page: 0,
+				pageSize: 50,
+				sortKey: null,
+				sortDir: null,
+			};
+
+			// Plate benchmarks + the scored rows are computed ONCE per dataset, then
+			// filtered cheaply. Scoring 8.5k rows on every keystroke would be wasteful.
+			let plateIndex = [];
+			let plateBench = null;
+
+			const plateEl = {
+				dashboard: document.getElementById('plates-dashboard'),
+				carCard: document.getElementById('car-filter-card'),
+				visuals: document.getElementById('visuals-container'),
+				search: document.getElementById('plate-search'),
+				searchMode: document.getElementById('plate-search-mode'),
+				searchClear: document.getElementById('plate-search-clear'),
+				digitsGroup: document.getElementById('plate-digits-group'),
+				emirateList: document.getElementById('emirate-dropdown'),
+				emirateToggle: document.getElementById('plate-emirate-toggle'),
+				patternGroup: document.getElementById('plate-pattern-group'),
+				codeList: document.querySelector('#plate-code-dropdown ul'),
+				codeSearch: document.getElementById('plate-code-search'),
+				codeToggle: document.getElementById('plate-code-toggle'),
+				priceMax: document.getElementById('plate-price-max'),
+				plateType: document.getElementById('plate-plate-type'),
+				hideJunk: document.getElementById('plate-hide-junk'),
+				junkCount: document.getElementById('plate-junk-count'),
+				dealsOnly: document.getElementById('plate-deals-only'),
+				specialOnly: document.getElementById('plate-special-only'),
+				activeFilters: document.getElementById('plate-active-filters'),
+				reset: document.getElementById('plate-reset-filters'),
+				dealSort: document.getElementById('plate-deal-sort'),
+				dealCards: document.getElementById('plate-deal-cards'),
+				resultCount: document.getElementById('plate-result-count'),
+				tableHead: document.getElementById('plate-table-head'),
+				tableBody: document.querySelector('#plate-table tbody'),
+				tableInfo: document.getElementById('plate-table-info'),
+				prev: document.getElementById('plate-page-prev'),
+				next: document.getElementById('plate-page-next'),
+				kpiPriced: document.getElementById('kpi-priced'),
+				kpiPricedSub: document.getElementById('kpi-priced-sub'),
+				kpiMedian: document.getElementById('kpi-median'),
+				kpiMedianSub: document.getElementById('kpi-median-sub'),
+				kpiDeals: document.getElementById('kpi-deals'),
+				kpiDealsSub: document.getElementById('kpi-deals-sub'),
+				kpiSpecial: document.getElementById('kpi-special'),
+				kpiSpecialSub: document.getElementById('kpi-special-sub'),
+			};
+
+			const fmtAed = (n) => {
+				if (n === null || n === undefined || Number.isNaN(Number(n))) return '—';
+				const v = Number(n);
+				if (v >= 1e6) return `AED ${(v / 1e6).toFixed(v >= 1e7 ? 1 : 2)}M`;
+				if (v >= 1e3) return `AED ${Math.round(v / 1e3)}k`;
+				return `AED ${Math.round(v)}`;
+			};
+			const fmtAedFull = (n) => (n === null || n === undefined ? '—' : `AED ${Number(n).toLocaleString()}`);
+
+			// --- one-time index build ---
+			const buildPlateIndex = () => {
+				const bench = (window.__PLATE_BENCH__ && window.__PLATE_BENCH__.cohorts)
+					? window.__PLATE_BENCH__
+					: { cohorts: {}, plainCohorts: {}, patternStats: {}, patternPremium: {}, totals: {}, junkPriceFloor: 500 };
+				plateBench = bench;
+
+				plateIndex = plateData.map((p) => {
+					const patterns = detectPatterns(p.plateNumber);
+					const pattern = patterns.length ? patterns[0] : 'plain';
+					const special = pattern !== 'plain';
+
+					const price = typeof p.price === 'number' && p.price > 0 ? p.price : null;
+					const junk = isJunkPrice(price);
+
+					// Baseline = what a BORING plate of this emirate + digit count costs.
+					// This is the "am I paying a fair premium for a nice number?" question.
+					const base = plainBaseline(bench, p);
+					const baseline = base ? base.median : null;
+
+					// Typical price for this emirate + digits, all shapes (for the "typically" line).
+					const typical = pickBenchCohort(bench.cohorts, p);
+					const typicalMedian = typical ? typical.median : null;
+
+					// edge = price relative to the plain baseline. <=1 means the nice number
+					// costs no more than a boring one.
+					const edge = (special && baseline && price && !junk) ? price / baseline : null;
+					const saving = (edge !== null && edge <= 1) ? baseline - price : null;
+
+					let tier = 0;
+					if (edge !== null) {
+						if (edge <= 0.5) tier = 3;
+						else if (edge <= 1) tier = 2;
+						else if (edge <= 1.25) tier = 1;
+					}
+					return {
+						...p,
+						_patterns: patterns,
+						_pattern: pattern,
+						_patternLabel: PATTERN_RULES[pattern] ? PATTERN_RULES[pattern].label : 'Plain',
+						_baseline: baseline,
+						_typical: typicalMedian,
+						_edge: edge,
+						_saving: saving,
+						_tier: tier,
+						_junk: junk,
+						_special: special,
+						_premium: (bench.patternPremium && bench.patternPremium[pattern]) || null,
+					};
+				});
+			};
+
+			// Most specific all-plates cohort (emirate|digits, then emirate, then all).
+			const pickBenchCohort = (cohorts, plate) => {
+				if (!cohorts) return null;
+				const digits = plate.plateNumberLength === null || plate.plateNumberLength === undefined ? '?' : plate.plateNumberLength;
+				const emirate = plate.emirate || '?';
+				const keys = [`${emirate}|${digits}`, `${emirate}`, 'all'];
+				for (const key of keys) {
+					const c = cohorts[key];
+					if (c && c.n >= MIN_COHORT_SIZE) return c;
+				}
+				for (const key of keys) {
+					const c = cohorts[key];
+					if (c && c.n > 0) return c;
+				}
+				return null;
+			};
+
+			/**
+			 * The plain-plate baseline for one row: what a boring plate with the same
+			 * emirate and digit count sells for. Mirrors Scraper/plate-intel.js.
+			 */
+			const plainBaseline = (bench, plate) => {
+				const plain = (bench && bench.plainCohorts) || {};
+				const digits = plate.plateNumberLength === null || plate.plateNumberLength === undefined ? '?' : plate.plateNumberLength;
+				const emirate = plate.emirate || '?';
+				const exact = plain[`plain|${emirate}|${digits}`];
+				if (exact && exact.n >= MIN_COHORT_SIZE) return exact;
+				if (exact && exact.n > 0) return exact;
+				let n = 0;
+				let weighted = 0;
+				for (const [key, v] of Object.entries(plain)) {
+					if (!key.startsWith(`plain|${emirate}|`) || v.n < MIN_COHORT_SIZE) continue;
+					n += v.n;
+					weighted += v.median * v.n;
+				}
+				return n ? { n, median: Math.round(weighted / n) } : null;
+			};
+
+			// --- filtering ---
+			const plateMatchesSearch = (p) => {
+				if (!plateState.search) return true;
+				const n = String(p.plateNumber || '').replace(/\s/g, '');
+				const q = plateState.search;
+				if (!n) return false;
+				switch (plateState.searchMode) {
+					case 'exact': return n === q || n.replace(/^0+(?=\d)/, '') === q;
+					case 'starts': return n.startsWith(q);
+					case 'ends': return n.endsWith(q);
+					default: return n.includes(q);
+				}
+			};
+
+			const filterPlateIndex = () => {
+				const out = [];
+				for (const p of plateIndex) {
+					if (plateState.hideJunk && p._junk) continue;
+					if (plateState.digits.size && !plateState.digits.has(Number(p.plateNumberLength))) continue;
+					if (plateState.emirates.size && !plateState.emirates.has(p.emirate)) continue;
+					if (plateState.patterns.size && !plateState.patterns.has(p._pattern)) continue;
+					if (plateState.codes.size && !plateState.codes.has(p.plateCode)) continue;
+					if (plateState.plateTypes.size && !plateState.plateTypes.has(p.plateType)) continue;
+					if (plateState.priceMax && (p.price === null || p.price > plateState.priceMax)) continue;
+					if (plateState.dealsOnly && p._tier < 2) continue;
+					if (plateState.specialOnly && !p._special) continue;
+					if (!plateMatchesSearch(p)) continue;
+					out.push(p);
+				}
+				return out;
+			};
+
+			const sortPlateRows = (rows) => {
+				if (plateState.sortKey) {
+					return [...rows].sort((a, b) => {
+						const av = a[plateState.sortKey];
+						const bv = b[plateState.sortKey];
+						const an = typeof av === 'number' ? av : (av === null || av === undefined ? NaN : Number(av));
+						const bn = typeof bv === 'number' ? bv : (bv === null || bv === undefined ? NaN : Number(bv));
+						if (!Number.isNaN(an) && !Number.isNaN(bn)) return plateState.sortDir === 'asc' ? an - bn : bn - an;
+						const as = String(av === null || av === undefined ? '' : av).toLowerCase();
+						const bs = String(bv === null || bv === undefined ? '' : bv).toLowerCase();
+						return plateState.sortDir === 'asc' ? as.localeCompare(bs) : bs.localeCompare(as);
+					});
+				}
+				const key = plateState.dealSort;
+				const val = (p) => (p._saving === null ? -Infinity : p._saving);
+				// Lower edge = a nicer number for closer to plain-plate money.
+				const ratio = (p) => (p._edge === null ? Infinity : p._edge);
+				const copy = [...rows];
+				if (key === 'saving') copy.sort((a, b) => val(b) - val(a) || ratio(a) - ratio(b));
+				else if (key === 'ratio') copy.sort((a, b) => ratio(a) - ratio(b) || val(b) - val(a));
+				else if (key === 'price-asc') copy.sort((a, b) => (a.price || Infinity) - (b.price || Infinity));
+				else if (key === 'digits') copy.sort((a, b) => (a.plateNumberLength || 99) - (b.plateNumberLength || 99) || val(b) - val(a));
+				else if (key === 'newest') copy.sort((a, b) => (b.added || 0) - (a.added || 0));
+				return copy;
+			};
+
+			// --- rendering ---
+			const tierBadge = (tier) => {
+				if (tier >= 3) return '<span class="badge text-bg-success">Great deal</span>';
+				if (tier === 2) return '<span class="badge text-bg-warning text-dark">Good deal</span>';
+				if (tier === 1) return '<span class="badge text-bg-light text-dark border">Slightly low</span>';
+				return '';
+			};
+
+			const plateCard = (p) => {
+				const num = p.plateNumber || '—';
+				const title = [p.emirate, p.plateCode ? `code ${p.plateCode}` : null].filter(Boolean).join(' · ');
+				// The headline promise of this board: a nice number for boring-plate money.
+				const underPct = p._edge === null ? null : Math.round((1 - p._edge) * 100);
+				const headline = underPct === null ? ''
+					: (underPct > 0
+						? `<span class="text-success fw-semibold">${underPct}% under a plain plate</span>`
+						: `<span class="text-muted">${Math.abs(underPct)}% over a plain plate</span>`);
+				return `
+				<div class="col-lg-6 col-xl-4">
+					<div class="card h-100 plate-deal-card ${p._tier >= 2 ? 'border-success' : ''}">
+						<div class="card-body">
+							<div class="d-flex justify-content-between align-items-start">
+								<div>
+									<div class="plate-number">${num}</div>
+									<div class="text-muted small">${title}${p.plateStyle ? ` · ${p.plateStyle}` : ''}</div>
+								</div>
+								<div class="text-end">
+									<div class="plate-price">${fmtAed(p.price)}</div>
+									${headline ? `<div class="small">${headline}</div>` : ''}
+								</div>
+							</div>
+							<div class="mt-2 d-flex flex-wrap gap-1 align-items-center">
+								${tierBadge(p._tier)}
+								${p._special ? `<span class="badge text-bg-primary">${p._patternLabel}</span>` : ''}
+								${p.plateNumberLength ? `<span class="badge text-bg-light text-dark border">${p.plateNumberLength} digits</span>` : ''}
+							</div>
+							<div class="mt-2 small text-muted">
+								${p._baseline
+									? `A plain ${p.plateNumberLength || '?'}-digit ${p.emirate || 'UAE'} plate asks ${fmtAed(p._baseline)}`
+									: 'Not enough plain-plate data to benchmark'}
+								${p._premium ? ` · ${p._patternLabel.toLowerCase()}s usually cost ${p._premium}× that` : ''}
+							</div>
+							<div class="mt-2">
+								<a class="btn btn-sm btn-outline-primary" href="${p.detailPageUrl || '#'}" target="_blank" rel="noopener">Open listing ↗</a>
+							</div>
+						</div>
+					</div>
+				</div>`;
+			};
+
+			const renderPlateKpis = (rows) => {
+				const priced = plateIndex.filter((p) => p.price > 0 && !p._junk);
+				const prices = priced.map((p) => p.price).sort((a, b) => a - b);
+				const median = prices.length ? prices[Math.floor(prices.length / 2)] : null;
+				const deals = rows.filter((p) => p._tier >= 2);
+				const special = plateIndex.filter((p) => p._special && !p._junk);
+
+				plateEl.kpiPriced.textContent = priced.length.toLocaleString();
+				plateEl.kpiPricedSub.textContent = `${plateIndex.length.toLocaleString()} listings total`;
+				plateEl.kpiMedian.textContent = fmtAed(median);
+				plateEl.kpiMedianSub.textContent = prices.length ? `across ${prices.length.toLocaleString()} priced plates` : '—';
+				plateEl.kpiDeals.textContent = deals.length.toLocaleString();
+				plateEl.kpiDealsSub.textContent = `matching current filters`;
+				plateEl.kpiSpecial.textContent = special.length.toLocaleString();
+				plateEl.kpiSpecialSub.textContent = `palindromes, repeats, sequences`;
+			};
+
+			const renderPlateResults = (rows) => {
+				plateEl.resultCount.textContent = `${rows.length.toLocaleString()} result${rows.length === 1 ? '' : 's'}`;
+
+				if (!rows.length) {
+					plateEl.dealCards.innerHTML = '<div class="text-center text-muted py-5">No plates match these filters.<br><span class="small">Try clearing the search or turning off “good deals only”.</span></div>';
+					return;
+				}
+
+				// Cards show the top slice; the table shows everything.
+				const top = rows.filter((p) => p._tier >= 2);
+				const cards = (top.length ? top : rows).slice(0, 12);
+				const heading = top.length
+					? `<div class="text-muted small mb-2">Top ${cards.length} of ${top.length.toLocaleString()} plates priced below the going rate</div>`
+					: '<div class="text-muted small mb-2">No plate in this selection is below the going rate — showing the closest to the top of the list</div>';
+				plateEl.dealCards.innerHTML = heading + `<div class="row g-3">${cards.map(plateCard).join('')}</div>`;
+			};
+
+			const PLATE_COLUMNS = [
+				{ key: 'plateNumber', label: 'Number' },
+				{ key: 'emirate', label: 'Emirate' },
+				{ key: 'plateCode', label: 'Code' },
+				{ key: 'plateNumberLength', label: 'Digits' },
+				{ key: '_patternLabel', label: 'Shape' },
+				{ key: 'price', label: 'Price' },
+				{ key: '_baseline', label: 'Plain plate' },
+				{ key: '_edge', label: 'vs Plain' },
+				{ key: '_typical', label: 'Typical' },
+				{ key: 'plateStyle', label: 'Design' },
+				{ key: 'plateType', label: 'Type' },
+				{ key: 'added', label: 'Listed' },
+				{ key: 'detailPageUrl', label: 'Link' },
 			];
 
-			let columnOrder = (() => {
+			const plateCell = (p, key) => {
+				if (key === 'plateNumber') return `<span class="fw-semibold">${p.plateNumber || ''}</span>`;
+				if (key === 'price') return fmtAedFull(p.price);
+				if (key === '_baseline') return p._baseline ? fmtAed(p._baseline) : '';
+				if (key === '_typical') return p._typical ? fmtAed(p._typical) : '';
+				if (key === '_edge') {
+					if (p._edge === null) return '';
+					const pct = Math.round((1 - p._edge) * 100);
+					const cls = pct > 0 ? 'text-success' : (pct < 0 ? 'text-danger' : '');
+					return `<span class="${cls}">${pct > 0 ? '−' : '+'}${Math.abs(pct)}%</span>`;
+				}
+				if (key === 'added') return p.added ? new Date(Number(p.added)).toLocaleDateString('en-GB') : '';
+				if (key === 'detailPageUrl') return p.detailPageUrl ? `<a href="${p.detailPageUrl}" target="_blank" rel="noopener">View</a>` : '';
+				const v = p[key];
+				return v === null || v === undefined ? '' : String(v);
+			};
+
+			const renderPlateTable = (rows) => {
+				if (!plateEl.tableHead.parentElement) return;
+				const tr = document.createElement('tr');
+				for (const col of PLATE_COLUMNS) {
+					const th = document.createElement('th');
+					th.className = 'px-2 py-2 text-nowrap';
+					th.style.cursor = 'pointer';
+					th.textContent = col.label;
+					if (plateState.sortKey === col.key) th.textContent += plateState.sortDir === 'asc' ? ' ▲' : ' ▼';
+					th.addEventListener('click', () => {
+						if (plateState.sortKey === col.key) {
+							if (plateState.sortDir === 'asc') plateState.sortDir = 'desc';
+							else { plateState.sortKey = null; plateState.sortDir = null; }
+						} else {
+							plateState.sortKey = col.key;
+							plateState.sortDir = 'asc';
+						}
+						plateState.page = 0;
+						renderPlatesDashboard();
+					});
+					tr.appendChild(th);
+				}
+				plateEl.tableHead.innerHTML = '';
+				plateEl.tableHead.appendChild(tr);
+
+				const totalPages = Math.max(1, Math.ceil(rows.length / plateState.pageSize));
+				if (plateState.page >= totalPages) plateState.page = totalPages - 1;
+				const start = plateState.page * plateState.pageSize;
+				const slice = rows.slice(start, start + plateState.pageSize);
+
+				plateEl.tableBody.innerHTML = slice.length
+					? slice.map((p) => `<tr>${PLATE_COLUMNS.map((c) => `<td class="px-2 py-1 text-nowrap">${plateCell(p, c.key)}</td>`).join('')}</tr>`).join('')
+					: `<tr><td colspan="${PLATE_COLUMNS.length}" class="text-center text-muted p-4">No matches</td></tr>`;
+
+				plateEl.tableInfo.textContent = rows.length
+					? `Showing ${start + 1}–${Math.min(start + plateState.pageSize, rows.length)} of ${rows.length.toLocaleString()}`
+					: 'No results';
+				plateEl.prev.disabled = plateState.page <= 0;
+				plateEl.next.disabled = plateState.page >= totalPages - 1;
+			};
+
+			// --- charts ---
+			const renderPlatePatternChart = (rows) => {
+				const el = document.getElementById('platePatternChart');
+				el.innerHTML = '';
+				const byPattern = new Map();
+				for (const p of rows) {
+					if (p.price === null || p.price <= 0 || p._junk) continue;
+					const entry = byPattern.get(p._pattern) || { prices: [], label: p._patternLabel };
+					entry.prices.push(p.price);
+					byPattern.set(p._pattern, entry);
+				}
+				const data = [...byPattern.entries()]
+					.map(([id, v]) => ({
+						id,
+						label: v.label,
+						n: v.prices.length,
+						median: v.prices.sort((a, b) => a - b)[Math.floor(v.prices.length / 2)],
+					}))
+					.filter((d) => d.id !== 'plain')
+					.sort((a, b) => b.median - a.median);
+
+				if (data.length < 2) {
+					el.innerHTML = '<div class="d-flex align-items-center justify-content-center h-100 text-muted small p-3">Not enough special-number data in this selection.</div>';
+					return;
+				}
+
+				const bounds = el.getBoundingClientRect();
+				const margin = { top: 16, right: 24, bottom: 70, left: 70 };
+				const width = Math.max(200, bounds.width - margin.left - margin.right);
+				const height = 300 - margin.top - margin.bottom;
+
+				const svg = d3.select('#platePatternChart').append('svg')
+					.attr('width', '100%').attr('height', '100%')
+					.attr('viewBox', `0 0 ${bounds.width} 300`)
+					.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+				const x = d3.scaleBand().domain(data.map((d) => d.label)).range([0, width]).padding(0.3);
+				const y = d3.scaleLinear().domain([0, d3.max(data, (d) => d.median) || 1]).nice().range([height, 0]);
+
+				svg.append('g').attr('transform', `translate(0,${height})`).call(d3.axisBottom(x))
+					.selectAll('text').attr('transform', 'rotate(-30)').style('text-anchor', 'end').style('font-size', '11px');
+				svg.append('g').call(d3.axisLeft(y).ticks(5).tickFormat(fmtAed)).style('font-size', '11px');
+
+				const tooltip = d3.select('body').selectAll('.tooltip').data([0]).join('div').attr('class', 'tooltip').style('opacity', 0);
+
+				svg.selectAll('rect').data(data).join('rect')
+					.attr('x', (d) => x(d.label)).attr('y', (d) => y(d.median))
+					.attr('width', x.bandwidth()).attr('height', (d) => height - y(d.median))
+					.attr('fill', (d) => (plateState.patterns.has(d.id) ? '#198754' : '#0d6efd'))
+					.attr('rx', 3).style('cursor', 'pointer')
+					.on('mouseover', (e, d) => {
+						tooltip.transition().style('opacity', .95);
+						tooltip.html(`<b>${d.label}</b><br/>Median ${fmtAedFull(d.median)}<br/>${d.n.toLocaleString()} listings`)
+							.style('left', (e.pageX + 10) + 'px').style('top', (e.pageY - 28) + 'px');
+					})
+					.on('mouseout', () => tooltip.transition().style('opacity', 0))
+					.on('click', (e, d) => {
+						if (plateState.patterns.has(d.id)) plateState.patterns.delete(d.id);
+						else plateState.patterns.add(d.id);
+						plateState.page = 0;
+						syncPlateControls();
+						renderPlatesDashboard();
+					});
+
+				svg.selectAll('.val').data(data).join('text')
+					.attr('x', (d) => x(d.label) + x.bandwidth() / 2)
+					.attr('y', (d) => y(d.median) - 5)
+					.attr('text-anchor', 'middle').style('font-size', '10px').style('fill', '#666')
+					.text((d) => fmtAed(d.median));
+			};
+
+			const renderPlateDigitsChart = (rows) => {
+				const el = document.getElementById('plateDigitsChart');
+				el.innerHTML = '';
+				const priced = rows.filter((p) => p.price > 0 && !p._junk && p.plateNumberLength);
+				if (priced.length < 10) {
+					el.innerHTML = '<div class="d-flex align-items-center justify-content-center h-100 text-muted small p-3">Not enough priced plates in this selection.</div>';
+					return;
+				}
+
+				const groups = new Map();
+				for (const p of priced) {
+					const key = String(p.plateNumberLength);
+					const g = groups.get(key) || [];
+					g.push(p.price);
+					groups.set(key, g);
+				}
+				const data = [...groups.entries()].map(([d, prices]) => {
+					prices.sort((a, b) => a - b);
+					return { digits: Number(d), median: prices[Math.floor(prices.length / 2)], n: prices.length };
+				}).sort((a, b) => a.digits - b.digits);
+
+				const bounds = el.getBoundingClientRect();
+				const margin = { top: 16, right: 20, bottom: 50, left: 70 };
+				const width = Math.max(200, bounds.width - margin.left - margin.right);
+				const height = 300 - margin.top - margin.bottom;
+
+				const svg = d3.select('#plateDigitsChart').append('svg')
+					.attr('width', '100%').attr('height', '100%')
+					.attr('viewBox', `0 0 ${bounds.width} 300`)
+					.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+				const x = d3.scaleBand().domain(data.map((d) => String(d.digits))).range([0, width]).padding(0.35);
+				const y = d3.scaleLog().domain([Math.max(500, d3.min(data, (d) => d.median)), d3.max(data, (d) => d.median)]).range([height, 0]).clamp(true);
+
+				svg.append('g').attr('transform', `translate(0,${height})`).call(d3.axisBottom(x))
+					.append('text').attr('x', width / 2).attr('y', 38).attr('fill', '#666').style('font-size', '11px').text('Digits');
+				// Log-scale ticks: pick decade marks explicitly, otherwise d3 emits a dense
+				// overlapping ladder of round numbers that cannot be read.
+				const [lo, hi] = y.domain();
+				const ticks = [];
+				for (let exp = Math.floor(Math.log10(lo)); exp <= Math.ceil(Math.log10(hi)); exp++) {
+					const v = Math.pow(10, exp);
+					if (v >= lo && v <= hi) ticks.push(v);
+				}
+				svg.append('g').call(d3.axisLeft(y).tickValues(ticks.length >= 2 ? ticks : [lo, hi]).tickFormat(fmtAed))
+					.style('font-size', '11px');
+
+				const tooltip = d3.select('body').selectAll('.tooltip').data([0]).join('div').attr('class', 'tooltip').style('opacity', 0);
+
+				svg.selectAll('rect').data(data).join('rect')
+					.attr('x', (d) => x(String(d.digits))).attr('y', (d) => y(d.median))
+					.attr('width', x.bandwidth()).attr('height', (d) => height - y(d.median))
+					.attr('fill', (d) => (plateState.digits.has(d.digits) ? '#198754' : '#6610f2'))
+					.attr('rx', 3).style('cursor', 'pointer')
+					.on('mouseover', (e, d) => {
+						tooltip.transition().style('opacity', .95);
+						tooltip.html(`<b>${d.digits}-digit plates</b><br/>Median ${fmtAedFull(d.median)}<br/>${d.n.toLocaleString()} listings`)
+							.style('left', (e.pageX + 10) + 'px').style('top', (e.pageY - 28) + 'px');
+					})
+					.on('mouseout', () => tooltip.transition().style('opacity', 0))
+					.on('click', (e, d) => {
+						if (plateState.digits.has(d.digits)) plateState.digits.delete(d.digits);
+						else plateState.digits.add(d.digits);
+						plateState.page = 0;
+						syncPlateControls();
+						renderPlatesDashboard();
+					});
+			};
+
+			// --- controls ---
+			const renderPlateDigitsButtons = () => {
+				const counts = new Map();
+				for (const p of plateIndex) {
+					if (p.plateNumberLength) counts.set(p.plateNumberLength, (counts.get(p.plateNumberLength) || 0) + 1);
+				}
+				const values = [...counts.keys()].sort((a, b) => a - b);
+				plateEl.digitsGroup.innerHTML = `
+					<input type="radio" class="btn-check" name="plate-digits" id="plate-digits-all" value="" ${plateState.digits.size ? '' : 'checked'}>
+					<label class="btn btn-outline-primary btn-sm" for="plate-digits-all">All</label>
+					${values.map((d) => `
+						<input type="radio" class="btn-check" name="plate-digits" id="plate-digits-${d}" value="${d}" ${plateState.digits.has(d) ? 'checked' : ''}>
+						<label class="btn btn-outline-primary btn-sm text-nowrap" for="plate-digits-${d}" title="${d} digit${d === 1 ? '' : 's'}">${d}</label>
+					`).join('')}`;
+
+				plateEl.digitsGroup.querySelectorAll('input[name="plate-digits"]').forEach((input) => {
+					input.addEventListener('change', () => {
+						plateState.digits.clear();
+						if (input.value) plateState.digits.add(Number(input.value));
+						plateState.page = 0;
+						renderPlatesDashboard();
+					});
+				});
+			};
+
+			const renderPlatePatternButtons = () => {
+				const ids = PATTERN_PRIORITY.filter((id) => (plateBench.patternStats || {})[id]);
+				plateEl.patternGroup.innerHTML = ids.map((id) => `
+					<input type="checkbox" class="btn-check" id="plate-pattern-${id}" value="${id}" ${plateState.patterns.has(id) ? 'checked' : ''}>
+					<label class="btn btn-outline-secondary btn-sm" for="plate-pattern-${id}" title="${PATTERN_RULES[id].note}">${PATTERN_RULES[id].label}</label>
+				`).join('') || '<span class="text-muted small">No shapes</span>';
+
+				plateEl.patternGroup.querySelectorAll('input[type=checkbox]').forEach((input) => {
+					input.addEventListener('change', () => {
+						if (input.checked) plateState.patterns.add(input.value);
+						else plateState.patterns.delete(input.value);
+						plateState.page = 0;
+						renderPlatesDashboard();
+					});
+				});
+			};
+
+			const renderPlateDropdowns = () => {
+				const emirates = new Map();
+				const codes = new Map();
+				const types = new Map();
+				for (const p of plateIndex) {
+					if (p.emirate) emirates.set(p.emirate, (emirates.get(p.emirate) || 0) + 1);
+					if (p.plateCode) codes.set(p.plateCode, (codes.get(p.plateCode) || 0) + 1);
+					if (p.plateType) types.set(p.plateType, (types.get(p.plateType) || 0) + 1);
+				}
+
+				const emirateRows = [...emirates.entries()].sort((a, b) => b[1] - a[1]);
+				plateEl.emirateList.innerHTML = emirateRows.map(([name, n]) => `
+					<li><label class="dropdown-item d-flex justify-content-between align-items-center">
+						<span><input class="form-check-input me-2" type="checkbox" value="${name}" ${plateState.emirates.has(name) ? 'checked' : ''}>${name}</span>
+						<span class="badge text-bg-light text-dark">${n.toLocaleString()}</span>
+					</label></li>`).join('');
+				plateEl.emirateList.addEventListener('change', (e) => {
+					if (e.target.type !== 'checkbox') return;
+					if (e.target.checked) plateState.emirates.add(e.target.value);
+					else plateState.emirates.delete(e.target.value);
+					plateState.page = 0;
+					syncPlateControls();
+					renderPlatesDashboard();
+				});
+
+				const codeRows = [...codes.entries()].sort((a, b) => b[1] - a[1]);
+				plateEl.codeList.innerHTML = codeRows.map(([code, n]) => `
+					<li><label class="dropdown-item d-flex justify-content-between align-items-center">
+						<span><input class="form-check-input me-2" type="checkbox" value="${code}" ${plateState.codes.has(code) ? 'checked' : ''}>${code}</span>
+						<span class="badge text-bg-light text-dark">${n.toLocaleString()}</span>
+					</label></li>`).join('');
+				plateEl.codeList.addEventListener('change', (e) => {
+					if (e.target.type !== 'checkbox') return;
+					if (e.target.checked) plateState.codes.add(e.target.value);
+					else plateState.codes.delete(e.target.value);
+					plateState.page = 0;
+					syncPlateControls();
+					renderPlatesDashboard();
+				});
+				plateEl.codeSearch.addEventListener('input', (e) => {
+					const term = e.target.value.toLowerCase();
+					plateEl.codeList.querySelectorAll('li').forEach((li) => {
+						li.style.display = li.textContent.toLowerCase().includes(term) ? '' : 'none';
+					});
+				});
+
+				plateEl.plateType.innerHTML = '<option value="">Any type</option>' +
+					[...types.entries()].sort().map(([t, n]) => `<option value="${t}">${t} (${n})</option>`).join('');
+
+				// Price ceiling options, drawn from the real distribution.
+				const prices = plateIndex.filter((p) => p.price > 0 && !p._junk).map((p) => p.price).sort((a, b) => a - b);
+				const options = [10000, 25000, 50000, 100000, 250000, 500000, 1000000, 5000000];
+				plateEl.priceMax.innerHTML = '<option value="">No max</option>' + options
+					.filter((v) => v <= (prices[prices.length - 1] || 0))
+					.map((v) => `<option value="${v}">≤ ${fmtAed(v)}</option>`).join('');
+			};
+
+			// Keep the button labels in sync with the state (dropdowns read as "All
+			// codes" / "Dubai +2" instead of a bare toggle).
+			const syncPlateControls = () => {
+				if (plateEl.emirateToggle) {
+					const n = plateState.emirates.size;
+					plateEl.emirateToggle.textContent = n === 0 ? 'All emirates' : (n === 1 ? [...plateState.emirates][0] : `${n} emirates`);
+				}
+				if (plateEl.codeToggle) {
+					const n = plateState.codes.size;
+					plateEl.codeToggle.textContent = n === 0 ? 'All codes' : (n === 1 ? [...plateState.codes][0] : `${n} codes`);
+				}
+				plateEl.digitsGroup.querySelectorAll('input[name="plate-digits"]').forEach((i) => {
+					i.checked = i.value ? plateState.digits.has(Number(i.value)) : plateState.digits.size === 0;
+				});
+				plateEl.patternGroup.querySelectorAll('input[type=checkbox]').forEach((i) => {
+					i.checked = plateState.patterns.has(i.value);
+				});
+				plateEl.hideJunk.checked = plateState.hideJunk;
+				plateEl.dealsOnly.checked = plateState.dealsOnly;
+				plateEl.specialOnly.checked = plateState.specialOnly;
+				plateEl.searchMode.value = plateState.searchMode;
+				plateEl.priceMax.value = plateState.priceMax || '';
+			};
+
+			const renderPlateActiveFilters = () => {
+				const chips = [];
+				const chip = (label, clear) => `<span class="badge text-bg-primary me-1" style="cursor:pointer" data-clear="${clear}">${label} ×</span>`;
+				if (plateState.search) chips.push(chip(`“${plateState.search}”`, 'search'));
+				[...plateState.digits].forEach((d) => chips.push(chip(`${d} digits`, `digits:${d}`)));
+				[...plateState.emirates].forEach((e) => chips.push(chip(e, `emirate:${e}`)));
+				[...plateState.patterns].forEach((p) => chips.push(chip(PATTERN_RULES[p].label, `pattern:${p}`)));
+				[...plateState.codes].forEach((c) => chips.push(chip(`code ${c}`, `code:${c}`)));
+				if (plateState.priceMax) chips.push(chip(`≤ ${fmtAed(plateState.priceMax)}`, 'priceMax'));
+				if (plateState.dealsOnly) chips.push(chip('Deals only', 'dealsOnly'));
+				if (plateState.specialOnly) chips.push(chip('Special only', 'specialOnly'));
+				plateEl.activeFilters.innerHTML = chips.length ? chips.join('') : '<span class="text-muted small">No filters applied</span>';
+
+				plateEl.activeFilters.querySelectorAll('[data-clear]').forEach((el) => {
+					el.addEventListener('click', () => {
+						const what = el.dataset.clear;
+						if (what === 'search') { plateState.search = ''; plateEl.search.value = ''; }
+						else if (what === 'priceMax') plateState.priceMax = null;
+						else if (what === 'dealsOnly') plateState.dealsOnly = false;
+						else if (what === 'specialOnly') plateState.specialOnly = false;
+						else if (what.startsWith('digits:')) plateState.digits.delete(Number(what.split(':')[1]));
+						else if (what.startsWith('emirate:')) plateState.emirates.delete(what.split(':')[1]);
+						else if (what.startsWith('pattern:')) plateState.patterns.delete(what.split(':')[1]);
+						else if (what.startsWith('code:')) plateState.codes.delete(what.split(':')[1]);
+						plateState.page = 0;
+						syncPlateControls();
+						renderPlatesDashboard();
+					});
+				});
+			};
+
+			// The one function that paints the whole plate view.
+			const renderPlatesDashboard = () => {
+				if (!plateIndex.length) return;
+				const rows = sortPlateRows(filterPlateIndex());
+				renderPlateKpis(rows);
+				renderPlateActiveFilters();
+				renderPlateResults(rows);
+				renderPlateTable(rows);
+				renderPlatePatternChart(rows);
+				renderPlateDigitsChart(rows);
+				if (plateEl.junkCount) plateEl.junkCount.textContent = plateIndex.filter((p) => p._junk).length.toLocaleString();
+			};
+
+			const setupPlateDashboardEvents = () => {
+				plateEl.search.addEventListener('input', (e) => {
+					plateState.search = e.target.value.trim().replace(/\s/g, '');
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.searchMode.addEventListener('change', (e) => {
+					plateState.searchMode = e.target.value;
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.searchClear.addEventListener('click', () => {
+					plateEl.search.value = '';
+					plateState.search = '';
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.hideJunk.addEventListener('change', (e) => {
+					plateState.hideJunk = e.target.checked;
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.dealsOnly.addEventListener('change', (e) => {
+					plateState.dealsOnly = e.target.checked;
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.specialOnly.addEventListener('change', (e) => {
+					plateState.specialOnly = e.target.checked;
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.priceMax.addEventListener('change', (e) => {
+					plateState.priceMax = e.target.value ? Number(e.target.value) : null;
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.plateType.addEventListener('change', (e) => {
+					plateState.plateTypes.clear();
+					if (e.target.value) plateState.plateTypes.add(e.target.value);
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.dealSort.addEventListener('change', (e) => {
+					plateState.dealSort = e.target.value;
+					plateState.sortKey = null;
+					plateState.sortDir = null;
+					plateState.page = 0;
+					renderPlatesDashboard();
+				});
+				plateEl.reset.addEventListener('click', () => {
+					plateState.search = '';
+					plateState.searchMode = 'contains';
+					plateState.digits.clear();
+					plateState.emirates.clear();
+					plateState.patterns.clear();
+					plateState.codes.clear();
+					plateState.plateTypes.clear();
+					plateState.priceMax = null;
+					plateState.dealsOnly = false;
+					plateState.specialOnly = false;
+					plateState.page = 0;
+					plateState.sortKey = null;
+					plateState.sortDir = null;
+					plateEl.search.value = '';
+					plateEl.plateType.value = '';
+					syncPlateControls();
+					renderPlatesDashboard();
+				});
+				plateEl.prev.addEventListener('click', () => {
+					if (plateState.page > 0) { plateState.page--; renderPlatesDashboard(); }
+				});
+				plateEl.next.addEventListener('click', () => {
+					plateState.page++;
+					renderPlatesDashboard();
+				});
+			};
+
+			// Called once, after the datasets are inflated.
+			const initPlatesDashboard = (bench) => {
+				window.__PLATE_BENCH__ = bench || null;
+				buildPlateIndex();
+				renderPlateDigitsButtons();
+				renderPlatePatternButtons();
+				renderPlateDropdowns();
+				setupPlateDashboardEvents();
+				syncPlateControls();
+				renderPlatesDashboard();
+			};
+
+			// --- RENDERING & HELPER FUNCTIONS ---
+
+			// Column ordering state persists to localStorage so user rearrangement survives
+			// refresh. Each view keeps its own list: the plate columns are nothing like
+			// the car columns, so a shared entry would hide half the plate fields.
+			const columnStorageKey = (view) => `columnOrder:${view}`;
+
+			const loadColumnOrder = (view) => {
+				const fallback = (VIEWS[view].defaultColumns || []).slice();
+				if (!fallback.length) return [];
 				try {
-					const stored = localStorage.getItem('columnOrder');
-					if (stored) return JSON.parse(stored);
-				} catch (e) { /* ignore */ }
-				return DEFAULT_COLUMN_ORDER.slice();
-			})();
+					let stored = localStorage.getItem(columnStorageKey(view));
+					// Pre-plate versions stored one shared order under "columnOrder".
+					// Adopt it for the car view so an existing user keeps their layout.
+					if (!stored && view === 'cars') {
+						const legacy = localStorage.getItem('columnOrder');
+						if (legacy) {
+							stored = legacy;
+							localStorage.setItem(columnStorageKey('cars'), legacy);
+						}
+					}
+					if (!stored) return fallback;
+					const parsed = JSON.parse(stored);
+					if (!Array.isArray(parsed) || !parsed.length) return fallback;
+					// Keep any newly-added columns that an older saved order predates.
+					const merged = parsed.filter((k) => fallback.includes(k));
+					for (const key of fallback) if (!merged.includes(key)) merged.push(key);
+					return merged;
+				} catch (e) { return fallback; }
+			};
+
+			let columnOrder = loadColumnOrder(activeView);
+
+			const saveColumnOrder = () => {
+				try { localStorage.setItem(columnStorageKey(activeView), JSON.stringify(columnOrder)); } catch (e) { /* ignore */ }
+			};
+
+			const DEFAULT_COLUMN_ORDER = VIEWS.cars.defaultColumns;
+
+			// Legacy card-teaser rows carried a numeric epoch; nothing changed there.
+			const DATE_COLUMNS = new Set(['createdAt', 'last_updated', 'added']);
 
 			const tableHead = document.getElementById('data-table-head');
 
@@ -381,9 +1523,11 @@
 			}
 
 			function getCellHtml(row, key) {
-				if (key === 'price') return row.price ? `${row.price.toLocaleString()}` : '';
+				if (key === 'price' || key === 'preDiscountPrice') return row[key] ? `${Number(row[key]).toLocaleString()}` : '';
+				if (key === 'discountPercentage') return row[key] ? `${row[key]}%` : '';
 				if (key === 'detailPageUrl') return `<a href="${row.detailPageUrl || '#'}" target="_blank">View</a>`;
-				if (key === 'createdAt' || key === 'last_updated') return formatDate(row[key]);
+				if (key === 'thumbnailUrl' && row[key]) return `<a href="${row.detailPageUrl || '#'}" target="_blank">Photo</a>`;
+				if (DATE_COLUMNS.has(key)) return formatDate(row[key]);
 				if (row[key] === null || row[key] === undefined) return '';
 				return String(row[key]);
 			}
@@ -429,7 +1573,7 @@
 						// move fromIdx to toIdx
 						columnOrder.splice(fromIdx, 1);
 						columnOrder.splice(toIdx, 0, fromKey);
-						localStorage.setItem('columnOrder', JSON.stringify(columnOrder));
+						saveColumnOrder();
 						renderTable(currentViewData || tableData); // check here tableData
 					});
 
@@ -868,6 +2012,7 @@
 				svg.append("text").attr("x", width / 2).attr("y", -margin.top / 2).attr("text-anchor", "middle").style("font-size", "16px").style("font-weight", "bold").text("Car Price vs Year");
 			}
 
+
             // --- FILTER POPULATION ---
 			const populateMultiSelectFilter = (ul, data, selectionSet, hasAll = false) => {
                 ul.innerHTML = '';
@@ -924,75 +2069,10 @@
                 }
             };
 
-            // --- EVENT LISTENERS ---
-			const setupEventListeners = () => {
-				// Stop dropdowns from closing when clicking inside them
-				document.querySelectorAll('.dropdown-menu').forEach(menu => {
-					menu.addEventListener('click', (e) => e.stopPropagation());
-				});
-				
-				// Handle dropdown hover behavior
-				document.querySelectorAll(".dropdown").forEach(el => {
-					const dd = new bootstrap.Dropdown(el.querySelector(".dropdown-toggle"));
-					el.addEventListener("mouseenter", () => dd.show());
-					el.addEventListener("mouseleave", () => dd.hide());
-				});
-
-					// --- Table sorting: click headers to sort ASC / DESC ---
-
-					const initTableSorting = () => {
-						const headers = document.querySelectorAll('#data-table thead th');
-						headers.forEach(th => {
-							const originalKey = th.textContent.trim();
-							th.dataset.key = originalKey;
-							th.style.cursor = 'pointer';
-							th.title = `Sort by ${originalKey}`;
-							let ind = th.querySelector('.sort-indicator');
-							if (!ind) {
-								ind = document.createElement('span');
-								ind.className = 'sort-indicator';
-								ind.style.marginLeft = '6px';
-								th.appendChild(ind);
-							}
-
-							th.addEventListener('click', () => {
-								const key = th.dataset.key;
-
-								// Determine next state: null -> asc -> desc -> null
-								if (sortConfig.key !== key) {
-									sortConfig = { key, dir: 'asc' };
-								} else if (sortConfig.dir === 'asc') {
-									sortConfig.dir = 'desc';
-								} else {
-									// clear sort
-									sortConfig = { key: null, dir: null };
-								}
-
-								// Update indicators
-								document.querySelectorAll('#data-table thead th .sort-indicator').forEach(si => si.textContent = '');
-
-								if (sortConfig && sortConfig.key) {
-									const myInd = th.querySelector('.sort-indicator');
-									if (myInd) myInd.textContent = sortConfig.dir === 'asc' ? '▲' : '▼';
-
-									// apply sort to the currently visible dataset, or tableData if none
-									const source = (Array.isArray(currentViewData) && currentViewData.length >= 0) ? currentViewData : tableData;
-									const sorted = sortData(source, sortConfig.key, sortConfig.dir);
-									currentViewData = sorted;
-									renderTable(sorted);
-								} else {
-									// restore natural filtered order
-									currentViewData = lastFilteredView ? [...lastFilteredView] : (Array.isArray(tableData) ? [...tableData] : []);
-									renderTable(currentViewData);
-								}
-							});
-						});
-					};
-
-					// initialize sorting after table is available
-					initTableSorting();
-
-					// Setup logic for multi-select dropdowns (including search and "All" option)
+            // --- MULTI-SELECT DROPDOWNS ---
+            // Shared by the car filters (make/model/body/spec) and the plate filters
+            // (plate code), so it lives at module scope rather than inside
+            // setupEventListeners() - the plate listeners need it too.
 				const setupMultiSelect = (ul, search, filterSet, hasAllOption = false) => {
 					ul.addEventListener("change", e => {
 						if (e.target.type !== "checkbox") return;
@@ -1023,6 +2103,38 @@
 					});
 				};
 
+            // --- EVENT LISTENERS ---
+			const setupEventListeners = () => {
+				// Stop dropdowns from closing when clicking inside them
+				document.querySelectorAll('.dropdown-menu').forEach(menu => {
+					menu.addEventListener('click', (e) => e.stopPropagation());
+				});
+				
+				// Handle dropdown hover behavior.
+				//
+				// `toggle` is false deliberately: with the default toggle, entering the
+				// element shows the menu and then the click on the toggle (which is how a
+				// real mouse reaches an item) HIDES it again - you had to hover, then click
+				// somewhere else to keep it open. `show()` on enter is idempotent.
+				document.querySelectorAll(".dropdown").forEach(el => {
+					const toggle = el.querySelector(".dropdown-toggle");
+					if (!toggle) return;
+					const dd = new bootstrap.Dropdown(toggle, { toggle: false });
+					el.addEventListener("mouseenter", () => dd.show());
+					el.addEventListener("mouseleave", () => dd.hide());
+					// Keyboard/touch users have no hover: let a click open the menu.
+					toggle.addEventListener("click", () => dd.show());
+				});
+
+					// NOTE: sorting is handled entirely by renderTableHeaders() (which wires a
+					// click handler per draggable header). The old initTableSorting() block
+					// here was dead code that sorted by the human-readable header text
+					// ("Make") instead of the column key ("make"), so it was never right -
+					// and once headers became draggable it would have applied a second,
+					// conflicting click handler to every column.
+
+					// Setup logic for multi-select dropdowns (including search and "All" option)
+
 				// Initialize all multi-select dropdowns
 				setupMultiSelect(makeDropdownList, document.getElementById("make-search"), filters.makes);
 				setupMultiSelect(modelDropdownList, document.getElementById("model-search"), filters.models);
@@ -1044,37 +2156,108 @@
                     }
                 });
 			};
+
+			// --- VIEW SWITCH ---
+			// Everything the page shows (filters, badges, columns, charts, table) depends
+			// on which dataset is active, so a switch rebuilds all of it rather than
+			// patching pieces.
+			// Everything a view switch has to reset. The plate view keeps its own state
+			// in `plateState`, so only the car table's sort/columns are reset here.
+			const resetViewState = () => {
+				sortConfig = { key: null, dir: null };
+				lastFilteredView = [];
+				currentViewData = [];
+				columnOrder = loadColumnOrder(activeView);
+			};
+
+			const setView = (view, opts = {}) => {
+				if (!VIEWS[view]) return;
+				activeView = view;
+				const cfg = VIEWS[view];
+
+				// The two views are different pages, not two column sets: the car view
+				// owns the filter card + chart/table container, the plate view owns its
+				// own dashboard. Show exactly one of them.
+				const isPlates = view === 'plates';
+				if (plateEl.dashboard) plateEl.dashboard.classList.toggle('d-none', !isPlates);
+				if (plateEl.carCard) plateEl.carCard.classList.toggle('d-none', isPlates);
+				// The car charts/table are inside visuals-container; the "select filters to
+				// begin" prompt lives beside it. Both belong to the car view only.
+				if (plateEl.visuals) plateEl.visuals.classList.toggle('d-none', isPlates);
+				const prompt = document.getElementById('prompt-container');
+				if (isPlates && prompt) prompt.classList.add('d-none');
+
+				viewDescription.textContent = cfg.description;
+				resetViewState();
+				tableData = activeData();
+
+				if (isPlates) {
+					renderPlatesDashboard();
+				} else {
+					applyCarFilters();
+				}
+				console.log(`%cSwitched to ${cfg.label} view (${tableData.length} records).`, "color: purple; font-weight: bold;");
+			};
 			
             // --- INITIAL PAGE LOAD ---
-			// --- CAR DATA (gzip + base64, inflated below) ---
-            // The real dataset lives in the data block near the end of the body.
+			// --- EMBEDDED DATA (gzip + base64, inflated below) ---
+            // Two datasets ride along in two data blocks near the end of the body:
+            //   id="car-data"   -> { Car: [...] }    (used-car listings)
+            //   id="plate-data" -> { Plate: [...] }  (number-plate listings)
             // Keeping this placeholder means anything still reading jsonData.Car
             // sees an empty array rather than throwing.
             const jsonData = { Car: [] };
 
-            async function loadCarData() {
-                const holder = document.getElementById('car-data');
-                if (!holder) throw new Error('data block not found on this page');
+            /** Inflate a base64+gzip data block by id and return the whole object. */
+            async function loadEmbeddedPayload(dataId) {
+                const holder = document.getElementById(dataId);
+                if (!holder) {
+                    console.warn(`data block #${dataId} not found - that view will be empty`);
+                    return {};
+                }
                 const encoded = holder.textContent.replace(/\s+/g, '');
-                if (!encoded) throw new Error('data block is empty - run: node update-index-html-with-new-cars.js');
+                if (!encoded) {
+                    console.warn(`data block #${dataId} is empty - rebuild with: npm run sync:index`);
+                    return {};
+                }
                 if (typeof DecompressionStream === 'undefined') {
                     throw new Error('This browser lacks DecompressionStream (needs Chrome/Edge 80+, Firefox 113+, Safari 16.4+).');
                 }
-                console.time('Decompress car data');
+                console.time(`Decompress ${dataId}`);
                 const binary = atob(encoded);
                 const bytes = new Uint8Array(binary.length);
                 for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
                 const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
                 const text = await new Response(stream).text();
-                console.timeEnd('Decompress car data');
-                const parsed = JSON.parse(text);
-                return parsed.Car || [];
+                console.timeEnd(`Decompress ${dataId}`);
+                return JSON.parse(text);
             }
-            // The dataset is compressed into the data block and inflated here, so
+
+            async function loadCarData() {
+                const payload = await loadEmbeddedPayload('car-data');
+                return payload.Car || [];
+            }
+
+            /** Plates and their precomputed deal benchmarks ship in one block. */
+            async function loadPlateData() {
+                const payload = await loadEmbeddedPayload('plate-data');
+                return { plates: payload.Plate || [], bench: payload.bench || null };
+            }
+
+            // The datasets are compressed into the data blocks and inflated here, so
             // every render/filter below operates on the real records.
             (async () => {
-            const loadedCars = await loadCarData();
-            tableData = loadedCars;
+            const [loadedCars, loadedPlatePayload] = await Promise.all([loadCarData(), loadPlateData()]);
+            carData = loadedCars;
+            plateData = loadedPlatePayload.plates;
+            tableData = carData;
+
+			// Record counts on the view switch so an empty plates dataset is visible
+			// before the user clicks over to an empty page.
+			const carsCount = document.getElementById('view-cars-count');
+			const platesCount = document.getElementById('view-plates-count');
+			if (carsCount) carsCount.textContent = carData.length.toLocaleString();
+			if (platesCount) platesCount.textContent = plateData.length.toLocaleString();
 
 			// Setup event handlers first since they don't depend on data
             setupEventListeners();
@@ -1082,62 +2265,38 @@
 			// Apply the chosen bootstrap color to filter buttons so they match badges
 			applyFilterColorToUI();
 
-            // Initialize the tableData array with the embedded car data
-            // [migrate-template] removed: data now comes from loadCarData()
-            // tableData = jsonData.Car;
-            console.log("Loading car data...");
-            
-            // Initialize all filters with the data
+            console.log(`%cLoaded ${carData.length} car and ${plateData.length} plate records.`, "color: green;");
+
+            // --- CAR FILTERS ---
             populateYearFilter();
             populatePriceFilters();
             populateMaxMileageFilter();
-            
-            const makes = [...new Set(tableData.map(i => i.make))].sort();
-            const models = [...new Set(tableData.map(i => i.model))].sort();
-            const bodyTypes = [...new Set(tableData.map(i => i.bodyType).filter(Boolean))].sort();
-            const specs = [...new Set(tableData.map(i => i.spec).filter(Boolean))].sort();
+            populateMinDateFilter();
+
+            tableData = carData;
+            const makes = [...new Set(carData.map(i => i.make))].sort();
+            const models = [...new Set(carData.map(i => i.model))].sort();
+            const bodyTypes = [...new Set(carData.map(i => i.bodyType).filter(Boolean))].sort();
+            const specs = [...new Set(carData.map(i => i.spec).filter(Boolean))].sort();
 
             populateMultiSelectFilter(makeDropdownList, makes, filters.makes);
             populateMultiSelectFilter(modelDropdownList, models, filters.models);
             populateMultiSelectFilter(bodyTypeDropdownList, bodyTypes, filters.bodyTypes, true);
             populateMultiSelectFilter(specDropdownList, specs, filters.specs, true);
 
-            // Set initial view data to full dataset
-            currentViewData = [...tableData];
-            
-            // Initial render of the table
-            applyFilters();
-            
-            console.log("Dashboard initialized with", tableData.length, "records");
+            // --- PLATES DASHBOARD ---
+            // Built lazily-ish: the index is computed once here so switching views is
+            // instant, but nothing paints until the user opens the plate view.
+            initPlatesDashboard(loadedPlatePayload.bench);
 
-            // [migrate-template] removed: data now comes from loadCarData()
-            // tableData = jsonData.Car || [];
-            console.log(`%cLoaded ${tableData.length} car records.`, "color: green;");
-
-            populateYearFilter();
-            populateMaxMileageFilter();
-            populatePriceFilters();
-			populateMinDateFilter();
-            
-            setupEventListeners();
-            console.log("Event listeners attached.");
-            
-            // Set initial filter state from DOM (for filters with "All" selected by default)
-            document.querySelectorAll('#bodyType-dropdown input:checked').forEach(cb => filters.bodyTypes.add(cb.value));
-            document.querySelectorAll('#spec-dropdown input:checked').forEach(cb => filters.specs.add(cb.value));
-
-            // Set default filter to Make: Nissan
-            filters.makes.add('Nissan');
+            // Set default filters, exactly as the original dashboard did, so the page
+            // still opens on a NIssan Kicks comparison rather than 33k rows.
+            VIEWS.cars.defaults();
             const defaultMakeCheckbox = makeDropdownList.querySelector('input[value="Nissan"]');
             if (defaultMakeCheckbox) defaultMakeCheckbox.checked = true;
-            console.log("Set default filter to Make: Nissan.");
-
-			// Set default filter to Model: Kicks
-            filters.models.add('Kicks');
             const defaultModelCheckbox = modelDropdownList.querySelector('input[value="Kicks"]');
             if (defaultModelCheckbox) defaultModelCheckbox.checked = true;
-            console.log("Set default filter to Model: Kicks.");
-
+            console.log("Set default filter to Make: Nissan, Model: Kicks.");
 
 			// Helper: set a property on an input safely (no-op if element not found)
 			const safeSetInput = (id, prop, value) => {
@@ -1153,20 +2312,43 @@
 				}
 			};
 
-			// Set min year to 2019 (ensure filters.year is an object first)
-			if (!filters.year || typeof filters.year !== 'object') filters.year = { min: null };
+			// Default car bounds (min year 2019, max mileage / price 70,000).
 			filters.year = 2019;
-			if (safeSetInput('year-min-input-id', 'value', 2019)) console.log('Set min year to 2019.');
-
-			// Set max mileage to 70000
+			safeSetInput('year-min-input-id', 'value', 2019);
 			filters.mileage.max = 70000;
-			if (safeSetInput('mileage-max-input-id', 'value', 70000)) console.log('Set max mileage to 70000.');
-
-			// Set max price to 70000
+			safeSetInput('mileage-max-input-id', 'value', 70000);
 			filters.price.max = 70000;
-			if (safeSetInput('price-max-input-id', 'value', 70000)) console.log('Set max price to 70000.');
+			safeSetInput('price-max-input-id', 'value', 70000);
 
-            applyFilters();
+            // --- VIEW SWITCH WIRING ---
+            document.querySelectorAll('input[name="view-switch"]').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    if (!e.target.checked) return;
+                    setView(e.target.value);
+                    // Deep-link the view so a reload (or a shared URL) keeps it.
+                    try {
+                        const url = new URL(window.location.href);
+                        if (e.target.value === 'plates') url.searchParams.set('view', 'plates');
+                        else url.searchParams.delete('view');
+                        window.history.replaceState({}, '', url);
+                    } catch (err) { /* history is optional */ }
+                });
+            });
+
+            // Open the view named in ?view=plates, defaulting to cars.
+            const requestedView = (() => {
+                try { return new URL(window.location.href).searchParams.get('view'); } catch (e) { return null; }
+            })();
+
+            if (requestedView === 'plates') {
+                const plateRadio = document.getElementById('view-plates');
+                if (plateRadio) plateRadio.checked = true;
+                const carsRadio = document.getElementById('view-cars');
+                if (carsRadio) carsRadio.checked = false;
+                setView('plates');
+            } else {
+                setView('cars');
+            }
 
             console.log("%cDashboard initialization complete.", "color: green; font-weight: bold;");
             console.timeEnd("Dashboard Initialization");
@@ -1177,6 +2359,7 @@
     </script>
 
 <script type="application/octet-stream" id="car-data">H4sIAAAAAAACCqtWck4sUrKKjq0FAMEZwugKAAAA</script>
+<script type="application/octet-stream" id="plate-data">H4sIAAAAAAACCqtWck4sUrKKjq0FAMEZwugKAAAA</script>
 </body>
 
 </html>

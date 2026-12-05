@@ -47,6 +47,15 @@ module.exports = {
   /** Only used cars, UAE. Verified against the site's own 34k+ listing count. */
   FILTER: process.env.ALGOLIA_FILTER || 'category_v2.slug_paths:"motors/used-cars"',
 
+  /**
+   * Number plates (https://uae.dubizzle.com/motors/number-plates/) - a separate
+   * category in the SAME index, scraped into its own table/queue.
+   *
+   * ~8,450 listings at the last check, i.e. under the 10,000/query ceiling. The
+   * plate scraper still partitions by emirate if this ever grows past it.
+   */
+  PLATE_FILTER: process.env.ALGOLIA_PLATE_FILTER || 'category_v2.slug_paths:"motors/number-plates"',
+
   /** Algolia allows up to 1000 hits per request; we page out from there. */
   HITS_PER_PAGE: Number(process.env.ALGOLIA_HITS_PER_PAGE || 1000),
 
@@ -75,4 +84,11 @@ module.exports = {
    * unprocessed file (so save-to-db.js cannot import a captcha/empty page).
    */
   MIN_EXPECTED_CARS: Number(process.env.SCRAPE_MIN_CARS || 1000),
+
+  /**
+   * Same guard for plates. The category holds ~8,450 listings, so anything under
+   * 1,000 means the filter matched the wrong thing (or Dubizzle retired the
+   * category) and the file must not be imported.
+   */
+  MIN_EXPECTED_PLATES: Number(process.env.SCRAPE_MIN_PLATES || 1000),
 };

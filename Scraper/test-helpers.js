@@ -68,12 +68,18 @@ function destroyTestDb(dbFile) {
 }
 
 /**
- * Run save-to-db.js against `dbFile` and parse its summary counters.
+ * Run an importer against `dbFile` and parse its summary counters.
+ *
+ * Defaults to save-to-db.js (cars); pass 'save-plates-to-db.js' for plates. Both
+ * scripts print the same counter lines, so one parser covers them.
+ *
+ * @param {string} dbFile
+ * @param {string} [script] importer filename inside Scraper/
  * @returns {{out: string, added: number, updated: number, unchanged: number,
  *            skipped: number, statements: number, mergedRepeats: number}}
  */
-function runSave(dbFile) {
-  const out = execFileSync(process.execPath, [path.join(__dirname, 'save-to-db.js')], {
+function runSave(dbFile, script = 'save-to-db.js') {
+  const out = execFileSync(process.execPath, [path.join(__dirname, script)], {
     cwd: root,
     env: { ...process.env, DATABASE_URL: dbUrl(dbFile) },
     encoding: 'utf-8',
